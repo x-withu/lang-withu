@@ -1,18 +1,11 @@
 import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
-import { readFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import path from "node:path"
-import { parseEnv } from "node:util"
 import * as vscode from "vscode"
 import type { Book } from "./book"
-
-const protocols = [
-  { label: "OpenAI 兼容 · Chat Completions", value: "chat" },
-  { label: "Responses", value: "responses" },
-  { label: "Messages", value: "messages" }
-] as const
-type Protocol = typeof protocols[number]["value"]
+import { keyNotice, protocols, secretKey, validateBaseUrl, type Protocol } from "./api"
+import { renderWebview } from "./webview"
 
 function executable(name: string) {
   if (path.isAbsolute(name)) return name
@@ -20,15 +13,11 @@ function executable(name: string) {
   return existsSync(local) ? local : name
 }
 
-function secretKey(base: string) {
-  return "langWithu.apiKey:" + base.trim().replace(/\/+$/, "").replace(/\/(chat\/completions|responses|messages)$/, "")
-}
-
 export async function setKey(ctx: vscode.ExtensionContext) {
-  const url = vscode.workspace.getConfiguration("langWithu").get<string>("api.baseUrl")!
+  const url = validateBaseUrl(vscode.workspace.getConfiguration("langWithu").get<string>("api.baseUrl")!)
   const key = await vscode.window.showInputBox({
     title: "Lang WithU · " + url, password: true, ignoreFocusOut: true,
-    prompt: "输入 API 密钥，留空移除已保存的密钥。支持无需密钥的本地服务。"
+    placeHolder: "输入新的 API Key，留空移除已保存的密钥", prompt: keyNotice
   })
   if (key === undefined) return
   if (key.trim()) await ctx.secrets.store(secretKey(url), key.trim())
@@ -43,41 +32,41 @@ type ModelChoice = vscode.QuickPickItem & { model?: string }
 
 async function connection(ctx: vscode.ExtensionContext, config: vscode.WorkspaceConfiguration): Promise<Connection> {
   if (config.get("provider") === "api") {
-    const baseUrl = config.get<string>("api.baseUrl")!
+    const baseUrl = validateBaseUrl(config.get<string>("api.baseUrl")!)
     const protocol = config.get<Protocol>("api.protocol", "chat")
     return { provider: "api", protocol, baseUrl, apiKey: await ctx.secrets.get(secretKey(baseUrl)) }
   }
   return { provider: "codex", codexPath: executable(config.get<string>("codex.path")!) }
 }
 
-async function chooseModel(ctx: vscode.ExtensionContext, service: Connection, current: string) {
-  const picker = vscode.window.createQuickPick<ModelChoice>()
-  const controller = new AbortController()
+async function chooseModel(ctx: vscode.ExtensionContext, service: Connection, current: string, signal?: AbortSignal) {
   const codex = service.provider === "codex"
-  picker.title = "选择翻译模型 · " + (codex ? "Codex" : "API")
-  picker.placeholder = "按模型名搜索，或选择手动输入"
-  picker.busy = true
-  const populate = (models: string[], fallback = "") => {
-    if (controller.signal.aborted) return
-    const ids = [...new Set([current, ...models].filter(Boolean))]
-    if (codex) ids.unshift("")
-    picker.items = [
-      ...ids.map(model => ({
-        label: model || "Codex 默认模型", model,
-        description: model === current ? "当前使用" : undefined
-      })),
-      { label: "$(edit) 手动输入模型 ID…", description: fallback, alwaysShow: true }
-    ]
-    const active = picker.items.find(item => item.model === current)
-    if (active && !picker.value) picker.activeItems = [active]
+  const result = await runBackend(ctx, { operation: "models", ...service, timeout: 8 }, signal ?? new AbortController().signal)
+    .catch(error => {
+      if (codex) return { models: [] }
+      throw error
+    })
+  if (signal?.aborted) return
+  const models = result.models ?? []
+  const ids = codex ? ["", ...models] : models
+  const items: ModelChoice[] = ids.map(model => ({
+    label: model || "Codex 默认模型", model, description: model === current ? "当前使用" : undefined
+  }))
+  if (codex || !models.length) {
+    items.push({
+      label: "$(edit) 手动输入模型 ID…", alwaysShow: true,
+      description: models.length ? undefined : "服务未提供模型列表"
+    })
   }
-  populate([])
-  const timeout = 8
-  void runBackend(ctx, { operation: "models", ...service, timeout }, controller.signal)
-    .then(({ models }) => populate(models ?? [], models?.length ? "" : "服务未返回可选模型"))
-    .catch(() => populate([], "无法获取模型列表，可直接填写"))
-    .finally(() => { if (!controller.signal.aborted) picker.busy = false })
 
+  const picker = vscode.window.createQuickPick<ModelChoice>()
+  picker.title = "选择翻译模型 · " + (codex ? "Codex" : "API")
+  picker.placeholder = models.length ? "按模型名搜索" : "请手动输入模型 ID"
+  picker.items = items
+  const active = items.find(item => item.model === current)
+  if (active) picker.activeItems = [active]
+  const hide = () => picker.hide()
+  signal?.addEventListener("abort", hide)
   const selected = await new Promise<ModelChoice | undefined>(resolve => {
     picker.onDidAccept(() => {
       const choice = picker.selectedItems[0]
@@ -86,7 +75,7 @@ async function chooseModel(ctx: vscode.ExtensionContext, service: Connection, cu
     picker.onDidHide(() => resolve(undefined))
     picker.show()
   })
-  controller.abort()
+  signal?.removeEventListener("abort", hide)
   const filter = picker.value
   picker.dispose()
   if (!selected || selected.model !== undefined) return selected?.model
@@ -100,77 +89,88 @@ export async function selectModel(ctx: vscode.ExtensionContext) {
   const config = vscode.workspace.getConfiguration("langWithu")
   const service = await connection(ctx, config)
   const key = service.provider + ".model"
-  const model = await chooseModel(ctx, service, config.get<string>(key) ?? "")
+  const model = await vscode.window.withProgress(
+    { location: vscode.ProgressLocation.Window, title: "正在获取翻译模型" },
+    () => chooseModel(ctx, service, config.get<string>(key) ?? "")
+  )
   if (model !== undefined) await config.update(key, model, vscode.ConfigurationTarget.Global)
 }
 
-async function configureApi(ctx: vscode.ExtensionContext, credentials?: { baseUrl: string, apiKey: string }) {
-  const config = vscode.workspace.getConfiguration("langWithu")
-  const pick = await vscode.window.showQuickPick(protocols, { title: "选择 API 协议" })
-  if (!pick) return
-  const protocol = pick.value
-  const baseUrl = credentials?.baseUrl ?? (await vscode.window.showInputBox({
-    title: "API 地址 · " + pick.label, value: config.get("api.baseUrl"), ignoreFocusOut: true,
-    validateInput: s => /^https?:\/\/[^\s]+$/.test(s.trim()) ? null : "请输入完整的 HTTP 或 HTTPS 地址"
-  }))?.trim()
-  if (!baseUrl) return
-  const key = secretKey(baseUrl)
-  let apiKey = credentials?.apiKey
-  if (!credentials) {
-    const saved = await ctx.secrets.get(key)
-    const input = await vscode.window.showInputBox({
-      title: "API 密钥 · " + baseUrl, password: true, ignoreFocusOut: true,
-      prompt: saved ? "留空沿用此地址已保存的密钥" : "免密服务可留空"
-    })
-    if (input === undefined) return
-    apiKey = input.trim() || saved
-  }
-  const current = key === secretKey(config.get<string>("api.baseUrl")!) ? config.get<string>("api.model")! : ""
-  const model = await chooseModel(ctx, { provider: "api", protocol, baseUrl, apiKey }, current)
-  if (!model) return
-  if (apiKey) await ctx.secrets.store(key, apiKey)
-  await config.update("api.baseUrl", baseUrl, vscode.ConfigurationTarget.Global)
-  await config.update("api.model", model, vscode.ConfigurationTarget.Global)
-  await config.update("api.protocol", protocol, vscode.ConfigurationTarget.Global)
-  await config.update("provider", "api", vscode.ConfigurationTarget.Global)
+function apiConfigured(config: vscode.WorkspaceConfiguration) {
+  return config.get("provider") === "api" ||
+    ["api.baseUrl", "api.model"].some(key => config.inspect(key)?.globalValue !== undefined)
 }
 
-export async function importDeepSeek(ctx: vscode.ExtensionContext) {
-  const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? homedir()
-  let dir = workspace
-  while (!existsSync(path.join(dir, ".env")) && dir !== path.dirname(dir)) dir = path.dirname(dir)
-  const found = path.join(dir, ".env")
-  const file = await vscode.window.showInputBox({
-    title: "从 .env 导入 DeepSeek",
-    value: existsSync(found) ? found : path.join(workspace, ".env"),
-    prompt: "确认文件路径。仅使用 DS_BASE_URL 和 DS_API_KEY，选好模型后密钥存入 VS Code。",
-    ignoreFocusOut: true
+let apiPanel: vscode.WebviewPanel | undefined
+
+export function configureApi(ctx: vscode.ExtensionContext) {
+  if (apiPanel) {
+    apiPanel.reveal()
+    return
+  }
+  const panel = vscode.window.createWebviewPanel(
+    "langWithu.apiSettings", "Lang WithU · 配置 API", vscode.ViewColumn.Active,
+    { retainContextWhenHidden: true }
+  )
+  apiPanel = panel
+  const controller = new AbortController()
+  const { signal } = controller
+  panel.onDidDispose(() => {
+    controller.abort()
+    apiPanel = undefined
   })
-  if (!file?.trim()) return
-  let env: ReturnType<typeof parseEnv>
-  try {
-    env = parseEnv(await readFile(path.resolve(workspace, file.trim()), "utf8"))
-  } catch {
-    throw new Error("无法读取 .env，请检查文件路径与格式。")
-  }
-  const baseUrl = env.DS_BASE_URL?.trim().replace(/\/+$/, "")
-  const apiKey = env.DS_API_KEY?.trim()
-  if (!apiKey) throw new Error(".env 缺少 DS_API_KEY。")
-  if (!baseUrl || !/^https:\/\/api\.deepseek\.com(?:\/anthropic)?(?:\/v1)?$/i.test(baseUrl)) {
-    throw new Error("请将 DS_BASE_URL 设置为 https://api.deepseek.com。其他服务请使用自定义 API。")
-  }
-  await configureApi(ctx, { baseUrl: "https://api.deepseek.com", apiKey })
+  let busy = false
+  panel.webview.onDidReceiveMessage(async message => {
+    if (message.type === "close") { panel.dispose(); return }
+    const config = vscode.workspace.getConfiguration("langWithu")
+    const currentUrl = apiConfigured(config) ? config.get<string>("api.baseUrl")! : ""
+    if (message.type === "ready") {
+      // The form never receives a saved credential.
+      let baseUrl = ""
+      if (currentUrl) {
+        try { baseUrl = validateBaseUrl(currentUrl) }
+        catch { /* Omit invalid or credential-bearing URLs from the page. */ }
+      }
+      void panel.webview.postMessage({ type: "init", baseUrl, protocol: config.get("api.protocol") })
+      return
+    }
+    if (message.type !== "connect" || busy) return
+    busy = true
+    try {
+      const protocol = protocols.find(p => p.value === message.protocol)?.value
+      if (!protocol) throw new Error("请选择 API 协议。")
+      const baseUrl = validateBaseUrl(message.baseUrl)
+      const key = secretKey(baseUrl)
+      const input = message.apiKey.trim()
+      const apiKey = input || await ctx.secrets.get(key)
+      const current = key === secretKey(currentUrl) ? config.get<string>("api.model")! : ""
+      const model = await chooseModel(ctx, { provider: "api", protocol, baseUrl, apiKey }, current, signal)
+      if (!model || signal.aborted) return
+      if (input) await ctx.secrets.store(key, input)
+      await config.update("api.baseUrl", baseUrl, vscode.ConfigurationTarget.Global)
+      await config.update("api.model", model, vscode.ConfigurationTarget.Global)
+      await config.update("api.protocol", protocol, vscode.ConfigurationTarget.Global)
+      await config.update("provider", "api", vscode.ConfigurationTarget.Global)
+      panel.dispose()
+    } catch (error) {
+      if (!signal.aborted) {
+        void panel.webview.postMessage({ type: "error", text: error instanceof Error ? error.message : "连接失败。" })
+      }
+    } finally {
+      busy = false
+      if (!signal.aborted) void panel.webview.postMessage({ type: "idle" })
+    }
+  })
+  renderWebview(ctx, panel.webview, "api")
 }
 
 export async function configure(ctx: vscode.ExtensionContext) {
   const config = vscode.workspace.getConfiguration("langWithu")
-  const configured = config.get("provider") === "api" ||
-    ["api.baseUrl", "api.model"].some(key => config.inspect(key)?.globalValue !== undefined)
+  const configured = apiConfigured(config)
   const pick = await vscode.window.showQuickPick([
     { label: "Codex", description: config.get<string>("codex.model") || "本机 CLI 默认模型", value: "codex" },
     ...(configured ? protocols.map(p => ({ ...p, description: config.get<string>("api.model") })) : []),
-    { label: "从 .env 导入 DeepSeek…", value: "env" },
-    { label: configured ? "配置 API 连接…" : "自定义 API…", value: "connect" },
+    { label: "配置自定义 API…", description: "Base URL 和 API Key", value: "connect" },
     { label: "翻译提示词与其他设置", value: "settings" }
   ], { title: "Lang WithU · 翻译服务和协议" })
   if (!pick) return
@@ -178,7 +178,6 @@ export async function configure(ctx: vscode.ExtensionContext) {
     await vscode.commands.executeCommand("workbench.action.openSettings", "@ext:" + ctx.extension.id)
     return
   }
-  if (pick.value === "env") return importDeepSeek(ctx)
   if (pick.value === "connect") return configureApi(ctx)
   if (pick.value !== "codex") {
     await config.update("api.protocol", pick.value, vscode.ConfigurationTarget.Global)

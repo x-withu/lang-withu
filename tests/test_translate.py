@@ -62,6 +62,18 @@ class TestModelSelection(unittest.TestCase):
         request.return_value.__enter__.return_value.read.return_value = '{"data":[]}'
         self.assertEqual(list_models(_REQUEST), [])
 
+    @patch("urllib.request.urlopen")
+    def test_missing_catalog_allows_manual_entry(self, request):
+        request.side_effect = urllib.error.HTTPError("url", 404, "missing", {}, None)
+        self.assertEqual(list_models(_REQUEST), [])
+
+    @patch("urllib.request.urlopen")
+    def test_invalid_key_stops_setup_without_exposing_the_server_message(self, request):
+        request.side_effect = urllib.error.HTTPError("url", 401, "private-value", {}, None)
+        with self.assertRaisesRegex(ValueError, "401") as error:
+            list_models(_REQUEST)
+        self.assertNotIn("private-value", str(error.exception))
+
 
 class TestCompletions(unittest.TestCase):
     @patch("urllib.request.urlopen")

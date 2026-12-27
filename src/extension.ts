@@ -1,8 +1,8 @@
 import * as vscode from "vscode"
-import { randomBytes } from "node:crypto"
+import { renderWebview } from "./webview"
 import { type Change, type Book, accept, change, decode, encode, pending } from "./book"
 import { newProject, newChapter, openNotebook, editorId, exportTex, resolveRoot, findRoot } from "./project"
-import { createTranslator, configure, importDeepSeek, selectModel, setKey } from "./provider"
+import { createTranslator, configure, configureApi, selectModel, setKey } from "./provider"
 import { build, showPdf } from "./workshop"
 import path from "node:path"
 
@@ -26,7 +26,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   register("openNotebook", openNotebook)
   register("setApiKey", () => setKey(ctx))
   register("configure", () => configure(ctx))
-  register("importDeepSeek", () => importDeepSeek(ctx))
+  register("configureApi", () => configureApi(ctx))
   register("selectModel", () => selectModel(ctx))
   register("save", () => active()?.start({ type: "save" }))
   register("preview", () => active()?.start({ type: "preview" }))
@@ -83,10 +83,6 @@ class Session {
 
   constructor(private ctx: vscode.ExtensionContext, private doc: vscode.TextDocument, readonly panel: vscode.WebviewPanel) {
     const view = panel.webview
-    const assets = vscode.Uri.joinPath(ctx.extensionUri, "dist")
-    view.options = { enableScripts: true, localResourceRoots: [assets] }
-    const url = (file: string) => view.asWebviewUri(vscode.Uri.joinPath(assets, file)).toString()
-    const nonce = randomBytes(18).toString("base64")
     this.disposables.push(
       view.onDidReceiveMessage((message: Message) => this.message(message).catch(e => this.fail(e))),
       vscode.workspace.onDidChangeTextDocument(e => {
@@ -110,11 +106,7 @@ class Session {
       }),
       panel.onDidDispose(() => this.dispose())
     )
-    view.html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${view.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
-      <meta name="viewport" content="width=device-width, initial-scale=1">
-      <link rel="stylesheet" href="${url("notebook.css")}"></head>
-      <body><script nonce="${nonce}" src="${url("notebook.js")}"></script></body></html>`
+    renderWebview(ctx, view, "notebook")
   }
 
   dispose() {

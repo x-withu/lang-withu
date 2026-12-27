@@ -21,7 +21,7 @@
     "论文写作",
     "翻译"
   ],
-  "version": "0.3.0",
+  "version": "0.4.0",
   "engines": {
     "vscode": "^1.100.0"
   },
@@ -106,8 +106,8 @@
         "category": "Lang WithU"
       },
       {
-        "command": "langWithu.importDeepSeek",
-        "title": "从 .env 导入 DeepSeek",
+        "command": "langWithu.configureApi",
+        "title": "配置自定义 API",
         "category": "Lang WithU"
       },
       {
@@ -173,7 +173,7 @@
           ],
           "default": "codex",
           "scope": "machine",
-          "description": "使用本机 Codex CLI 或兼容 OpenAI Chat Completions 的服务。"
+          "description": "使用本机 Codex CLI 或自定义 API 翻译。"
         },
         "langWithu.api.protocol": {
           "type": "string",

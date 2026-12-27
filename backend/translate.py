@@ -53,8 +53,17 @@ def list_models(request: dict) -> list[str]:
         collection, field = "models", "slug"
     elif request["provider"] == "api":
         query = _api_request(request, "models")
-        with urllib.request.urlopen(query, timeout=request["timeout"]) as response:
-            payload = json.load(response)
+        try:
+            with urllib.request.urlopen(query, timeout=request["timeout"]) as response:
+                payload = json.load(response)
+        except urllib.error.HTTPError as exc:
+            if exc.code in {404, 405, 501}:
+                return []  # Some translation services require a manual model ID.
+            if exc.code in {401, 403}:
+                raise ValueError(f"请检查 API Key 和访问权限（HTTP {exc.code}）。") from exc
+            raise ValueError(f"获取模型列表失败（HTTP {exc.code}），请检查 Base URL。") from exc
+        except (OSError, ValueError) as exc:
+            raise ValueError("无法获取模型列表，请检查 Base URL 和网络连接。") from exc
         collection, field = "data", "id"
     else:
         raise ValueError("未知的翻译服务。")

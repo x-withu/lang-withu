@@ -43,7 +43,7 @@
 
 ### 1. 安装插件
 
-准备好 [VS Code](https://code.visualstudio.com/)、[uv](https://docs.astral.sh/uv/)、Python 3.10+ 和可编译 LaTeX 的环境。默认使用已登录的 [Codex CLI](https://developers.openai.com/codex/cli/)，也可以直接[配置自己的 API](#翻译设置)。
+准备好 [VS Code](https://code.visualstudio.com/)、[uv](https://docs.astral.sh/uv/)、Python 3.10+ 和可编译 LaTeX 的环境。默认使用已登录的 [Codex CLI](https://developers.openai.com/codex/cli/)，也可以直接[配置自己的 API](#配置自定义-api)。
 
 从源码安装需要 Git 和 [Node.js 22+](https://nodejs.org/)。使用 WSL 时，请在 WSL 终端执行以下命令。
 
@@ -109,29 +109,33 @@ paper/
 
 ## 翻译设置
 
+### 配置自定义 API
+
+1. 点击工具栏的 **Codex** 或当前协议名，选择 **配置自定义 API**。也可以在命令面板执行 `Lang WithU: 配置自定义 API`。
+2. 选择接口协议，填写 **Base URL** 和 **API Key**。例如，使用 DeepSeek 时，三种协议的 Base URL 都可以填 `https://api.deepseek.com`。
+3. 点击 **获取并选择模型**，从服务返回的列表中搜索并选择模型。选定后自动保存并启用。
+
+![配置页中的协议、Base URL、API Key 和本地加密提示](./.github/assets/api-config.png)
+
+![DeepSeek 返回的模型列表](./.github/assets/api-models.png)
+
+**API Key 由 [VS Code SecretStorage](https://code.visualstudio.com/api/references/vscode-api#SecretStorage) 加密保存在本地。** 查询模型和翻译时，插件使用密钥向你填写的服务地址进行身份验证。重新配置同一地址时，密钥框留空即可沿用已保存的密钥。免密服务也可留空。
+
 ### 选择翻译模型
 
-1. 点击顶部的 **Codex** 或当前协议名选择翻译服务。首次连接自定义 API 时，选择协议并填写服务地址和密钥，免密服务可留空。已有 [DeepSeek 配置](#使用-deepseek) 可直接导入。
-2. 点击服务名右边的 **默认模型** 或当前模型名，搜索并选择模型。也可以从命令面板执行 `Lang WithU: 选择翻译模型`。
+点击服务名右侧的 **默认模型** 或当前模型名，搜索并选择模型。也可以在命令面板执行 `Lang WithU: 选择翻译模型`。
 
 ![工具栏中紧邻 Codex 的模型选择按钮](./.github/assets/model-toolbar.png)
 
 ![在模型列表中搜索，查看当前选择，或手动输入模型 ID](./.github/assets/model-search.png)
 
-Codex 的选项来自本机 CLI，自定义 API 的选项来自服务的 `/models` 接口。列表不可用时，选择「手动输入模型 ID」。两种服务分别记住上次的选择。
+Codex 的选项来自本机 CLI，自定义 API 的选项来自服务的 `/models` 接口。服务未提供列表时，可手动输入模型 ID。两种服务分别记住上次的选择。
 
 **切换模型会保留已有译文。** 同一次保存使用同一个模型。想用新模型重译某一段，点击该格的「翻译」。
 
-### 使用 DeepSeek
+### 切换接口协议
 
-在本地 `.env` 中填写以下两项，密钥请保留在本机。
-
-```dotenv
-DS_BASE_URL=https://api.deepseek.com
-DS_API_KEY=你的密钥
-```
-
-在命令面板执行 `Lang WithU: 从 .env 导入 DeepSeek`，确认文件路径，选择协议和模型。首次导入后，点击工具栏的 **Chat**、**Responses** 或 **Messages** 就能切换协议，地址和密钥可以复用。修改 `.env` 后重新导入即可。
+点击工具栏的 **Chat**、**Responses** 或 **Messages** 切换协议。以下以 DeepSeek 为例。
 
 ![在翻译服务菜单中切换 Chat Completions、Responses 和 Messages](./.github/assets/protocols.png)
 

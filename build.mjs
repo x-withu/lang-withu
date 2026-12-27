@@ -7,8 +7,8 @@ await build({
   outfile: "dist/extension.js", external: ["vscode"]
 })
 const result = await build({
-  ...options, entryPoints: ["ui/notebook.ts"], platform: "browser",
-  outfile: "dist/notebook.js", metafile: true
+  ...options, entryPoints: ["ui/notebook.ts", "ui/api.ts"], platform: "browser",
+  outdir: "dist", metafile: true
 })
 const packages = new Set(Object.keys(result.metafile.inputs).map(
   name => name.match(/^node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1]

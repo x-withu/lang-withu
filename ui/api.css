@@ -1,0 +1,27 @@
+* { box-sizing: border-box }
+body { padding: 0 24px; background: var(--vscode-editor-background); color: var(--vscode-foreground) }
+main { max-width: 444px; margin: clamp(28px, 9vh, 92px) auto 32px }
+.brand, small, button, footer { display: flex; align-items: center; gap: 7px }
+.brand { color: var(--vscode-descriptionForeground); font-weight: 500 }
+h1 { font-size: 21px; font-weight: 600; margin: 9px 0 22px }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
+label { display: block; margin: 0 0 7px; font-weight: 600 }
+input, select, button { font: inherit; border-radius: 4px; min-height: 34px }
+input, select { display: block; width: 100%; padding: 7px 10px; background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent)) }
+input::placeholder { color: var(--vscode-input-placeholderForeground) }
+input + label, select + label { margin-top: 18px }
+input:focus, select:focus, button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px }
+small, p { color: var(--vscode-descriptionForeground); font-size: 12px; line-height: 1.55 }
+small { margin-top: 8px; gap: 5px }
+small svg { flex: none }
+[role=alert] { margin-top: 14px; color: var(--vscode-errorForeground); overflow-wrap: anywhere }
+footer { justify-content: flex-end; gap: 10px; margin-top: 24px; padding-top: 18px;
+  border-top: 1px solid var(--vscode-widget-border, color-mix(in srgb, currentColor 15%, transparent)) }
+button { padding: 7px 13px; border: 1px solid var(--vscode-button-border, transparent); cursor: pointer;
+  color: var(--vscode-button-foreground); background: var(--vscode-button-background) }
+button:hover { background: var(--vscode-button-hoverBackground) }
+button:disabled { opacity: .6; cursor: wait }
+#cancel { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground) }
+#cancel:hover { background: var(--vscode-button-secondaryHoverBackground) }
+p { text-align: right; margin: 7px 0 0 }
