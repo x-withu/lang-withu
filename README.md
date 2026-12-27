@@ -21,6 +21,14 @@
 
 macOS 使用 `Cmd`。自动保存只写入 `.lwu`。建议将 `.lwu` 和 `.tex` 一起纳入版本控制。[查看多文件示例](./examples/paper)
 
+## TeX 检查
+
+在运行扩展的环境中安装 ChkTeX。原文和译文分别按整章检查，支持跨单元格的公式和环境。悬停波浪线查看原因，点击顶部问题数或按 `F8` 跳到下一处，`Shift+F8` 返回上一处。
+
+实时检查沿用 LaTeX Workshop 的 ChkTeX 路径、参数、检查延迟和项目 `.chktexrc`。若 `chktex` 未加入 `PATH`，可设置 `latex-workshop.linting.chktex.exec.path`。通过 `langWithu.lint.enabled` 开关写作本检查。
+
+编译后，译文与同名 `.tex` 内容一致时，写作本还会显示该文件的 VS Code 诊断。修改译文后，重新编译可更新这些诊断。
+
 ## 翻译设置
 
 - **模型与思考强度**　点击工具栏的模型名或旁边的思考强度按钮。Codex 默认 `low`，自定义 API 默认跟随服务。请选择模型支持的档位，下一次翻译生效。

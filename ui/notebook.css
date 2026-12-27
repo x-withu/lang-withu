@@ -93,7 +93,7 @@ footer { padding-bottom: 28vh }
   .meta button { padding-inline: 3px }
 }
 @media (max-width: 520px) {
-  .primary span, .provider span, .meta button span, .root { display: none }
+  .primary span, .provider span, .meta button:not(.problems) span, .root { display: none }
   .meta { gap: 2px }
   .bar { gap: 5px; padding-inline: 9px }
   .tools button { padding-inline: 4px }
@@ -101,4 +101,14 @@ footer { padding-bottom: 28vh }
 @media (max-width: 360px) {
   .filename, .toolbar .space { display: none }
   .model { flex: 1; min-width: 0; max-width: none }
+}
+.problems { color: var(--vscode-editorWarning-foreground) }
+.problems.has-error { color: var(--vscode-editorError-foreground) }
+.cm-editor .cm-tooltip-lint {
+  background: var(--vscode-editorHoverWidget-background);
+  color: var(--vscode-editorHoverWidget-foreground);
+  border: 1px solid var(--vscode-editorHoverWidget-border);
+  max-width: min(440px, 85vw);
+  overflow-wrap: anywhere;
+  font: var(--vscode-font-size)/1.5 var(--vscode-font-family);
 }

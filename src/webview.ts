@@ -7,7 +7,7 @@ export function renderWebview(ctx: vscode.ExtensionContext, view: vscode.Webview
   const url = (file: string) => view.asWebviewUri(vscode.Uri.joinPath(assets, file)).toString()
   const nonce = randomBytes(18).toString("base64")
   view.html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${view.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; form-action 'none'; base-uri 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src ${view.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; form-action 'none'; base-uri 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="stylesheet" href="${url(name + ".css")}"></head>
     <body><script nonce="${nonce}" src="${url(name + ".js")}"></script></body></html>`

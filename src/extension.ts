@@ -1,4 +1,5 @@
 import * as vscode from "vscode"
+import { NotebookLint } from "./notebookLint"
 import { renderWebview } from "./webview"
 import { type Change, type Book, accept, change, decode, encode, pending } from "./book"
 import { newProject, newChapter, openNotebook, editorId, exportTex, resolveRoot, findRoot } from "./project"
@@ -70,6 +71,8 @@ async function replace(doc: vscode.TextDocument, book: Book) {
 }
 
 class Session {
+  private readonly lint: NotebookLint
+  private revision = 0
   private readonly disposables: vscode.Disposable[] = []
   private writes: Promise<unknown> = Promise.resolve()
   private jobs: Promise<unknown> = Promise.resolve()
@@ -83,12 +86,18 @@ class Session {
 
   constructor(private ctx: vscode.ExtensionContext, private doc: vscode.TextDocument, readonly panel: vscode.WebviewPanel) {
     const view = panel.webview
+    this.lint = new NotebookLint(doc.uri)
     this.disposables.push(
+      this.lint,
       view.onDidReceiveMessage((message: Message) => this.message(message).catch(e => this.fail(e))),
       vscode.workspace.onDidChangeTextDocument(e => {
         if (e.document === doc && e.contentChanges.length && !this.applying) this.sync()
       }),
-      vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration("langWithu")) this.sync() }),
+      vscode.workspace.onDidChangeConfiguration(e => {
+        const lint = e.affectsConfiguration("latex-workshop.linting") || e.affectsConfiguration("langWithu.lint") ||
+          e.affectsConfiguration("latex-workshop.latex.build.fromFolder")
+        if (lint || e.affectsConfiguration("langWithu")) this.sync(lint)
+      }),
       vscode.workspace.onWillSaveTextDocument(e => {
         if (e.document === doc) this.manualSave = !this.saving && e.reason === vscode.TextDocumentSaveReason.Manual
       }),
@@ -125,17 +134,20 @@ class Session {
     this.post({ type: "status", error: true, text: describe(error) })
   }
 
-  private sync() {
+  private sync(resetLint = false) {
+    if (this.stopped) return
     try {
       const b = decode(this.doc.getText())
       const config = vscode.workspace.getConfiguration("langWithu", this.doc.uri)
       const provider = config.get<string>("provider")!
+      const revision = ++this.revision
       this.post({
-        type: "state", book: b, ack: this.ack, provider, protocol: config.get("api.protocol"),
+        type: "state", revision, book: b, ack: this.ack, provider, protocol: config.get("api.protocol"),
         model: config.get(provider + ".model") || "", effort: config.get(provider + ".reasoningEffort"),
         name: path.basename(this.doc.fileName, ".lwu"),
         pending: b.cells.filter(c => pending(b, c)).map(c => c.id)
       })
+      this.lint.schedule(b, (issues, warning) => this.post({ type: "lint", revision, issues, warning }), resetLint)
     } catch (e) { this.fail(e) }
   }
 

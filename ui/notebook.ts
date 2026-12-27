@@ -1,4 +1,5 @@
-import { EditorView, keymap, placeholder, drawSelection } from "@codemirror/view"
+import { diagnosticCount, setDiagnostics } from "@codemirror/lint"
+import { activateHover, closeHoverTooltips, EditorView, keymap, placeholder, drawSelection } from "@codemirror/view"
 import { Annotation, Transaction } from "@codemirror/state"
 import { defaultKeymap, history, undo, redo, indentWithTab } from "@codemirror/commands"
 import { bracketMatching, StreamLanguage, syntaxHighlighting, HighlightStyle } from "@codemirror/language"
@@ -10,6 +11,7 @@ import {
   Save, Settings2, Square, Trash2, X
 } from "lucide"
 import type { Book, Cell, Change } from "../src/book"
+import type { Issue } from "../src/lint"
 import "./notebook.css"
 
 declare function acquireVsCodeApi(): {
@@ -19,7 +21,7 @@ declare function acquireVsCodeApi(): {
 }
 
 type State = {
-  type: "state", book: Book, name: string, provider: string, protocol: "chat" | "responses" | "messages",
+  type: "state", revision: number, book: Book, name: string, provider: string, protocol: "chat" | "responses" | "messages",
   model: string, effort: string, pending: string[], ack: number
 }
 type Status = { type: "status", text: string, id?: string, busy?: boolean, error?: boolean }
@@ -106,9 +108,11 @@ function toggleSettings() {
 
 const meta = element("div", "meta")
 const count = element("span", "count")
+const problems = button(CircleAlert, "下一个 TeX 问题 (F8)", () => nextProblem(), "0", "problems")
+problems.hidden = true
 const info = element("span", "info")
 info.setAttribute("role", "status")
-meta.append(count, info, element("div", "space"),
+meta.append(count, problems, info, element("div", "space"),
   button(FilePlus2, "在同一目录新建章节", () => post("newChapter"), "新建章节"),
   button(Settings2, "自定义翻译提示词", () => post("prompt"), "提示词"))
 const error = element("div", "error")
@@ -274,7 +278,66 @@ function renderCells() {
   })
 }
 
-window.addEventListener("message", ({ data }: MessageEvent<State | Status>) => {
+type Lint = { type: "lint", revision: number, issues: Issue[], warning?: string }
+type Location = { view: EditorView, issue: Issue }
+let locations: Location[] = []
+let selected: Location | undefined
+
+function nextProblem(reverse = false) {
+  if (!locations.length || state?.ack !== seq) return
+  const last = api.getState()
+  const active = last && rows.get(last.cell)?.[last.field]
+  const order = reverse ? [...locations].reverse() : locations
+  const next = order.find(({ view, issue }) => {
+    if (!active) return true
+    if (view !== active) {
+      const position = active.dom.compareDocumentPosition(view.dom)
+      return position & (reverse ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING)
+    }
+    const cursor = active.state.selection.main.from
+    return reverse ? issue.from < cursor : issue.from > cursor
+  })
+  if (selected) selected.view.dispatch({ effects: closeHoverTooltips })
+  selected = next ?? order[0]
+  const { view, issue } = selected
+  view.focus()
+  view.dispatch({ selection: { anchor: issue.from, head: issue.to },
+    effects: EditorView.scrollIntoView(issue.from, { y: "center" }) })
+  activateHover(view, issue.from, 1, { until: tr => tr.docChanged || !!tr.selection })
+}
+
+function showIssues(issues: Issue[], warning?: string) {
+  const grouped = new Map<EditorView, Issue[]>()
+  for (const issue of issues) {
+    const view = rows.get(issue.id)?.[issue.field]
+    if (!view || issue.to > view.state.doc.length) continue
+    if (!grouped.has(view)) grouped.set(view, [])
+    grouped.get(view)!.push(issue)
+  }
+  locations = []
+  selected = undefined
+  for (const cell of state?.book.cells ?? []) {
+    const row = rows.get(cell.id)
+    if (!row) continue
+    for (const view of [row.source, row.target]) {
+      const items = grouped.get(view) ?? []
+      if (items.length || diagnosticCount(view.state)) view.dispatch(setDiagnostics(view.state, items))
+      for (const issue of items.sort((a, b) => a.from - b.from)) locations.push({ view, issue })
+    }
+  }
+  problems.hidden = !locations.length && !warning
+  problems.disabled = !locations.length
+  problems.classList.toggle("has-error", issues.some(i => i.severity === "error"))
+  problems.querySelector("span")!.textContent = locations.length ? String(locations.length) : "ChkTeX"
+  problems.title = warning || "下一个 TeX 问题 (F8) · 上一个 (Shift+F8)"
+  problems.setAttribute("aria-label", locations.length + " 个问题 · " + problems.title)
+}
+
+window.addEventListener("message", ({ data }: MessageEvent<State | Status | Lint>) => {
+  if (data.type === "lint") {
+    if (state?.revision === data.revision && state.ack === seq) showIssues(data.issues, data.warning)
+    return
+  }
   if (data.type === "status") {
     updateStatus(data)
     return
@@ -282,6 +345,8 @@ window.addEventListener("message", ({ data }: MessageEvent<State | Status>) => {
   if (data.type !== "state" || data.ack < seq) return
   const initial = !state
   state = data
+  selected = undefined
+  locations = []
   root.querySelector("span")!.textContent = data.book.root.split(/[\\/]/).at(-1)!
   root.title = "打开 " + data.book.root
   file.textContent = data.name + ".tex"
@@ -307,6 +372,17 @@ window.addEventListener("message", ({ data }: MessageEvent<State | Status>) => {
 
 window.addEventListener("focus", () => requestAnimationFrame(restoreFocus))
 window.addEventListener("keydown", e => {
+  if (e.key === "Escape" && selected && !e.isComposing) {
+    selected.view.dispatch({ effects: closeHoverTooltips })
+    selected = undefined
+    return
+  }
+  if (!e.isComposing && e.key === "F8" && !e.ctrlKey && !e.metaKey && !e.altKey && locations.length) {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    nextProblem(e.shiftKey)
+    return
+  }
   if (e.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey) return
   const id = (e.target as HTMLElement)?.closest("article")?.dataset.id
   const row = id && rows.get(id)
