@@ -8,7 +8,7 @@ import path from "node:path"
 
 type Action = { type: "run" | "save" | "preview", id?: string }
 type Message = Action | { type: "change", action: Change, seq: number }
-  | { type: "ready" | "cancel" | "provider" | "model" | "tex" | "prompt" | "undo" | "redo" | "newChapter" }
+  | { type: "ready" | "cancel" | "provider" | "model" | "effort" | "tex" | "prompt" | "undo" | "redo" | "newChapter" }
 
 const sessions = new Set<Session>()
 const active = () => [...sessions].find(session => session.panel.active)
@@ -132,7 +132,7 @@ class Session {
       const provider = config.get<string>("provider")!
       this.post({
         type: "state", book: b, ack: this.ack, provider, protocol: config.get("api.protocol"),
-        model: config.get(provider + ".model") || "",
+        model: config.get(provider + ".model") || "", effort: config.get(provider + ".reasoningEffort"),
         name: path.basename(this.doc.fileName, ".lwu"),
         pending: b.cells.filter(c => pending(b, c)).map(c => c.id)
       })
@@ -153,6 +153,19 @@ class Session {
       case "change": await this.write(b => change(b, m.action), m.seq); break
       case "provider": await configure(this.ctx); break
       case "model": await selectModel(this.ctx); break
+      case "effort": {
+        const config = vscode.workspace.getConfiguration("langWithu", this.doc.uri)
+        const provider = config.get<"codex" | "api">("provider")!
+        const key = `${provider}.reasoningEffort` as const
+        const manifest: typeof import("../package.json") = this.ctx.extension.packageJSON
+        const levels = manifest.contributes.configuration.properties[`langWithu.${key}`].enum
+        const selected = await vscode.window.showQuickPick(levels.map(value => ({
+          value, label: value === "default" ? "服务默认" : value,
+          description: value === config.get(key) ? "当前使用" : undefined
+        })), { title: "选择思考强度", placeHolder: "请选择模型支持的档位，下一次翻译生效" })
+        if (selected) await config.update(key, selected.value, vscode.ConfigurationTarget.Global)
+        break
+      }
       case "prompt": await vscode.commands.executeCommand("workbench.action.openSettings", "langWithu.prompt"); break
       case "newChapter": await newChapter(vscode.Uri.file(path.dirname(this.doc.fileName))); break
       case "tex": await vscode.window.showTextDocument(resolveRoot(this.doc.uri, decode(this.doc.getText())), { preview: false }); break

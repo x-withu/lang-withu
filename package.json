@@ -203,6 +203,20 @@
           "scope": "machine",
           "description": "API 模型名。密钥通过命令 Lang WithU: 设置 API 密钥 保存。"
         },
+        "langWithu.api.reasoningEffort": {
+          "type": "string",
+          "enum": ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"],
+          "default": "default",
+          "scope": "machine",
+          "description": "API 思考强度。default 沿用服务默认值，请选择模型支持的档位。"
+        },
+        "langWithu.codex.reasoningEffort": {
+          "type": "string",
+          "enum": ["default", "minimal", "low", "medium", "high", "xhigh"],
+          "default": "low",
+          "scope": "machine",
+          "description": "Codex 思考强度。default 沿用 CLI 默认值。"
+        },
         "langWithu.codex.path": {
           "type": "string",
           "default": "codex",

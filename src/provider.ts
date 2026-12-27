@@ -188,9 +188,11 @@ export async function configure(ctx: vscode.ExtensionContext) {
 // Keep all cells in a single save on the same model, even if settings change mid-flight.
 export function createTranslator(ctx: vscode.ExtensionContext, uri: vscode.Uri, book: Book, signal: AbortSignal) {
   const config = vscode.workspace.getConfiguration("langWithu", uri)
+  const provider = config.get<string>("provider")!
   const options = {
     sourceLanguage: book.sourceLanguage, targetLanguage: book.targetLanguage,
-    prompt: config.get("prompt"), model: config.get(config.get("provider") + ".model"),
+    prompt: config.get("prompt"), model: config.get(provider + ".model"),
+    effort: config.get(provider + ".reasoningEffort"),
     timeout: config.get<number>("timeoutSeconds")!
   }
   let service: Promise<Connection> | undefined

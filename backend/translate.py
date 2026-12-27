@@ -126,9 +126,12 @@ def _codex(request: dict, instructions: str, source: str) -> str:
         args = [
             request["codexPath"], "exec", "--ephemeral", "--skip-git-repo-check",
             "--sandbox", "read-only", "--ignore-user-config", "--no-read-memories",
-            "--no-subagents", "--web-search", "disabled", "--effort", "low",
+            "--no-subagents", "--web-search", "disabled",
             "--color", "never", "--output-last-message", str(output),
         ]
+        effort = request.get("effort", "low")
+        if effort != "default":
+            args.extend(["--effort", effort])
         if request.get("model"):
             args.extend(["--model", request["model"]])
         try:
@@ -206,13 +209,25 @@ def _api_translation(request: dict, instructions: str, source: str) -> str:
         body.update(system=instructions, messages=[user], max_tokens=8192)
     else:
         body["messages"] = [{"role": "system", "content": instructions}, user]
+    effort = request.get("effort", "default")
+    if effort != "default":
+        if protocol == "responses":
+            body["reasoning"] = {"effort": effort}
+        elif effort == "none" and (
+            protocol == "messages" or urllib.parse.urlsplit(request["baseUrl"].strip()).hostname == "api.deepseek.com"
+        ):
+            body["thinking"] = {"type": "disabled"}
+        elif protocol == "messages":
+            body["output_config"] = {"effort": effort}
+        else:
+            body["reasoning_effort"] = effort
     http_request = _api_request(request, _ENDPOINTS[protocol], body)
     try:
         with urllib.request.urlopen(http_request, timeout=request["timeout"]) as response:
             payload = json.load(response)
         return _extract_translation(protocol, payload)
     except urllib.error.HTTPError as exc:
-        raise ValueError(f"API 请求失败，HTTP {exc.code}。请检查协议、地址、模型和密钥。") from exc
+        raise ValueError(f"API 请求失败，HTTP {exc.code}。请检查协议、地址、模型、思考强度和密钥。") from exc
     except (KeyError, IndexError, AttributeError, TypeError, json.JSONDecodeError) as exc:
         raise ValueError(f"响应格式有误，请检查所选协议 {protocol}。") from exc
 

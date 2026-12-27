@@ -255,6 +255,36 @@ class TestTeX(unittest.TestCase):
             translate(_REQUEST)
 
 
+class TestReasoningEffort(unittest.TestCase):
+    @patch("urllib.request.urlopen")
+    def test_protocol_parameters(self, request):
+        request.side_effect = urllib.error.HTTPError("url", 400, "error", {}, None)
+        for protocol, effort, expected in [
+            ("chat", "high", {"reasoning_effort": "high"}),
+            ("responses", "max", {"reasoning": {"effort": "max"}}),
+            ("messages", "low", {"output_config": {"effort": "low"}}),
+            ("chat", "none", {"thinking": {"type": "disabled"}}),
+            ("messages", "none", {"thinking": {"type": "disabled"}}),
+            ("responses", "none", {"reasoning": {"effort": "none"}}),
+            ("chat", "default", {}),
+        ]:
+            with self.subTest(protocol=protocol, effort=effort):
+                with self.assertRaisesRegex(ValueError, "400"):
+                    translate({
+                        **_REQUEST, "protocol": protocol, "effort": effort,
+                        "baseUrl": "https://api.deepseek.com",
+                    })
+                body = json.loads(request.call_args.args[0].data)
+                fields = {"reasoning_effort", "reasoning", "output_config", "thinking"}
+                self.assertEqual({k: body[k] for k in fields & body.keys()}, expected)
+
+    @patch("urllib.request.urlopen")
+    def test_chat_none(self, request):
+        _response(request, _TARGET)
+        translate({**_REQUEST, "effort": "none"})
+        self.assertEqual(json.loads(request.call_args.args[0].data)["reasoning_effort"], "none")
+
+
 class TestCodex(unittest.TestCase):
     @patch("subprocess.run")
     def test_isolated_codex_stdin(self, run):
@@ -270,8 +300,15 @@ class TestCodex(unittest.TestCase):
             return subprocess.CompletedProcess(args, 0)
 
         run.side_effect = answer
-        actual = translate({**_REQUEST, "provider": "codex", "codexPath": "codex"})
-        self.assertEqual(actual, _TARGET)
+        params = {**_REQUEST, "provider": "codex", "codexPath": "codex"}
+        for settings, level in [({}, "low"), ({"effort": "high"}, "high"), ({"effort": "default"}, None)]:
+            with self.subTest(settings=settings):
+                self.assertEqual(translate({**params, **settings}), _TARGET)
+                args = run.call_args.args[0]
+                if level:
+                    self.assertEqual(args[args.index("--effort") + 1], level)
+                else:
+                    self.assertNotIn("--effort", args)
 
 
 def _response(mock, content: str, finish: str = "stop") -> None:

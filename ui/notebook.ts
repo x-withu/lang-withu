@@ -6,7 +6,7 @@ import { stex } from "@codemirror/legacy-modes/mode/stex"
 import { tags } from "@lezer/highlight"
 import {
   createElement, type IconNode, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert,
-  CornerDownRight, Cpu, FilePlus2, FileText, Languages, LoaderCircle, PanelsTopLeft, Play, Plus,
+  Brain, CornerDownRight, Cpu, FilePlus2, FileText, Languages, LoaderCircle, PanelsTopLeft, Play, Plus,
   Save, Settings2, Square, Trash2, X
 } from "lucide"
 import type { Book, Cell, Change } from "../src/book"
@@ -20,7 +20,7 @@ declare function acquireVsCodeApi(): {
 
 type State = {
   type: "state", book: Book, name: string, provider: string, protocol: "chat" | "responses" | "messages",
-  model: string, pending: string[], ack: number
+  model: string, effort: string, pending: string[], ack: number
 }
 type Status = { type: "status", text: string, id?: string, busy?: boolean, error?: boolean }
 const api = acquireVsCodeApi()
@@ -63,12 +63,13 @@ const service = button(Languages, "配置翻译服务", () => post("provider"), 
 service.append(icon(ChevronDown))
 const model = button(Cpu, "选择翻译模型", () => post("model"), "默认模型", "model")
 model.append(icon(ChevronDown))
+const effort = button(Brain, "选择思考强度", () => post("effort"), "默认", "optional")
 const gear = button(Settings2, "章节设置", () => toggleSettings())
 const preview = button(PanelsTopLeft, "编译并在右侧预览 PDF", () => post("preview"), "PDF", "optional")
 const save = button(Save, "翻译改动并保存 (Ctrl+S)", () => post("save"), "翻译并保存", "primary")
 const cancel = button(Square, "停止翻译", () => post("cancel"), "停止", "stop")
 cancel.hidden = true
-toolbar.append(root, icon(ChevronRight), file, element("div", "space"), service, model, gear, preview, save, cancel)
+toolbar.append(root, icon(ChevronRight), file, element("div", "space"), service, model, effort, gear, preview, save, cancel)
 const settings = element("form", "settings")
 settings.hidden = true
 function setting(label: string) {
@@ -289,6 +290,10 @@ window.addEventListener("message", ({ data }: MessageEvent<State | Status>) => {
   service.querySelector("span")!.textContent = serviceLabel
   service.title = "切换翻译服务和协议 · " + serviceLabel
   model.querySelector("span")!.textContent = data.model || "默认模型"
+  const level = data.effort === "default" ? "默认" : data.effort
+  effort.querySelector("span")!.textContent = level
+  effort.title = "选择思考强度 · " + level
+  effort.setAttribute("aria-label", effort.title)
   model.title = "选择翻译模型 · " + (data.model || "Codex 默认模型")
   count.textContent = data.book.cells.length + " 个单元格" + (data.pending.length ? "　" + data.pending.length + " 格待翻译" : "")
   renderCells()
