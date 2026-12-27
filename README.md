@@ -111,7 +111,7 @@ paper/
 
 ### 选择翻译模型
 
-1. 点击顶部的 **Codex** 或 **API** 选择翻译服务。首次连接自定义 API 时，填写服务地址和密钥，免密服务可留空。
+1. 点击顶部的 **Codex** 或当前协议名选择翻译服务。首次连接自定义 API 时，选择协议并填写服务地址和密钥，免密服务可留空。已有 [DeepSeek 配置](#使用-deepseek) 可直接导入。
 2. 点击服务名右边的 **默认模型** 或当前模型名，搜索并选择模型。也可以从命令面板执行 `Lang WithU: 选择翻译模型`。
 
 ![工具栏中紧邻 Codex 的模型选择按钮](./.github/assets/model-toolbar.png)
@@ -122,12 +122,33 @@ Codex 的选项来自本机 CLI，自定义 API 的选项来自服务的 `/model
 
 **切换模型会保留已有译文。** 同一次保存使用同一个模型。想用新模型重译某一段，点击该格的「翻译」。
 
+### 使用 DeepSeek
+
+在本地 `.env` 中填写以下两项，密钥请保留在本机。
+
+```dotenv
+DS_BASE_URL=https://api.deepseek.com
+DS_API_KEY=你的密钥
+```
+
+在命令面板执行 `Lang WithU: 从 .env 导入 DeepSeek`，确认文件路径，选择协议和模型。首次导入后，点击工具栏的 **Chat**、**Responses** 或 **Messages** 就能切换协议，地址和密钥可以复用。修改 `.env` 后重新导入即可。
+
+![在翻译服务菜单中切换 Chat Completions、Responses 和 Messages](./.github/assets/protocols.png)
+
+| 工具栏 | 协议 | DeepSeek 请求路径 |
+| --- | --- | --- |
+| Chat | [OpenAI 兼容的 Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/) | `/chat/completions` |
+| Responses | [OpenAI Responses](https://api-docs.deepseek.com/guides/responses_api/) | `/responses` |
+| Messages | [Anthropic Messages](https://api-docs.deepseek.com/guides/anthropic_api/) | `/anthropic/v1/messages` |
+
+三种协议共用 `/models` 返回的模型列表。翻译只提取最终回答。遇到截断或拒答时保留原译文。
+
 ### 其他设置
 
 | 设置 | 用法 |
 | --- | --- |
 | Codex CLI | 默认使用本机已登录的 Codex。可通过 `langWithu.codex.path` 和 `langWithu.codex.model` 指定程序路径和模型 |
-| 自定义 API | 支持 OpenAI Chat Completions。可填写基础地址或完整的 `/chat/completions` 地址。通过 `Lang WithU: 设置 API 密钥` 更新密钥 |
+| 自定义 API | 选择服务支持的协议，填写基础地址或完整接口地址。通过 `Lang WithU: 设置 API 密钥` 更新密钥 |
 | 提示词 | 点击「提示词」补充研究方向、术语对照或写作要求 |
 | 语言 | 默认为中文到学术英语。在章节设置里修改当前章的语言。新章节的默认值由 `langWithu.sourceLanguage` 和 `langWithu.targetLanguage` 控制 |
 | 自动编译 | `langWithu.autoPreview` 默认开启。关闭后可点击「PDF」手动编译 |

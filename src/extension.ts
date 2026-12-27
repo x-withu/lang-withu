@@ -2,7 +2,7 @@ import * as vscode from "vscode"
 import { randomBytes } from "node:crypto"
 import { type Change, type Book, accept, change, decode, encode, pending } from "./book"
 import { newProject, newChapter, openNotebook, editorId, exportTex, resolveRoot, findRoot } from "./project"
-import { createTranslator, configure, selectModel, setKey } from "./provider"
+import { createTranslator, configure, importDeepSeek, selectModel, setKey } from "./provider"
 import { build, showPdf } from "./workshop"
 import path from "node:path"
 
@@ -26,6 +26,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   register("openNotebook", openNotebook)
   register("setApiKey", () => setKey(ctx))
   register("configure", () => configure(ctx))
+  register("importDeepSeek", () => importDeepSeek(ctx))
   register("selectModel", () => selectModel(ctx))
   register("save", () => active()?.start({ type: "save" }))
   register("preview", () => active()?.start({ type: "preview" }))
@@ -138,7 +139,8 @@ class Session {
       const config = vscode.workspace.getConfiguration("langWithu", this.doc.uri)
       const provider = config.get<string>("provider")!
       this.post({
-        type: "state", book: b, ack: this.ack, provider, model: config.get(provider + ".model") || "",
+        type: "state", book: b, ack: this.ack, provider, protocol: config.get("api.protocol"),
+        model: config.get(provider + ".model") || "",
         name: path.basename(this.doc.fileName, ".lwu"),
         pending: b.cells.filter(c => pending(b, c)).map(c => c.id)
       })

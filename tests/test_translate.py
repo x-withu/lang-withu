@@ -106,6 +106,123 @@ class TestCompletions(unittest.TestCase):
         self.assertNotIn("secret-value", str(ctx.exception))
 
 
+class TestResponses(unittest.TestCase):
+    @patch("urllib.request.urlopen")
+    def test_only_extract_final_assistant_text(self, request):
+        payload = {
+            "status": "completed",
+            "output": [
+                {"type": "reasoning", "summary": [{"text": "ignore"}]},
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [
+                        {"type": "output_text", "text": _TARGET[:10]},
+                        {"type": "output_text", "text": _TARGET[10:]},
+                    ],
+                },
+            ],
+        }
+        request.return_value.__enter__.return_value.read.return_value = json.dumps(payload)
+        result = translate({
+            **_REQUEST, "baseUrl": "https://example.org/v1/responses", "protocol": "responses"
+        })
+        self.assertEqual(result, _TARGET)
+        sent = request.call_args.args[0]
+        self.assertEqual(sent.full_url, "https://example.org/v1/responses")
+        self.assertEqual(sent.get_header("Authorization"), "Bearer example-test-value")
+        body = json.loads(sent.data)
+        self.assertEqual(body["model"], "test-model")
+        self.assertEqual(body["input"], _REQUEST["source"])
+        self.assertIn(_REQUEST["prompt"], body["instructions"])
+        self.assertFalse(body["store"])
+        self.assertNotIn("messages", body)
+
+    @patch("urllib.request.urlopen")
+    def test_incomplete_response_is_rejected(self, request):
+        request.return_value.__enter__.return_value.read.return_value = '{"status":"incomplete"}'
+        with self.assertRaisesRegex(ValueError, "完整"):
+            translate({**_REQUEST, "protocol": "responses"})
+
+    @patch("urllib.request.urlopen")
+    def test_refusal_cannot_replace_a_translation(self, request):
+        payload = {
+            "status": "completed",
+            "output": [{"type": "message", "content": [{"type": "refusal"}]}],
+        }
+        request.return_value.__enter__.return_value.read.return_value = json.dumps(payload)
+        with self.assertRaisesRegex(ValueError, "完整"):
+            translate({**_REQUEST, "protocol": "responses"})
+
+
+class TestMessages(unittest.TestCase):
+    @patch("urllib.request.urlopen")
+    def test_headers_system_prompt_and_text_blocks(self, request):
+        payload = {
+            "stop_reason": "end_turn",
+            "content": [{"type": "thinking", "thinking": "ignore"}, {"type": "text", "text": _TARGET}],
+        }
+        request.return_value.__enter__.return_value.read.return_value = json.dumps(payload)
+        for base in ("https://example.org", "https://example.org/v1", "https://example.org/v1/messages"):
+            with self.subTest(base=base):
+                result = translate({**_REQUEST, "baseUrl": base, "protocol": "messages"})
+                self.assertEqual(result, _TARGET)
+                sent = request.call_args.args[0]
+                self.assertEqual(sent.full_url, "https://example.org/v1/messages")
+                self.assertEqual(sent.get_header("X-api-key"), "example-test-value")
+                self.assertEqual(sent.get_header("Anthropic-version"), "2023-06-01")
+                self.assertIsNone(sent.get_header("Authorization"))
+                self.assertNotIn("X-api-key", sent.headers)
+                body = json.loads(sent.data)
+                self.assertIn(_REQUEST["prompt"], body["system"])
+                self.assertGreater(body["max_tokens"], 0)
+                self.assertEqual(body["messages"], [{"role": "user", "content": _REQUEST["source"]}])
+
+    @patch("urllib.request.urlopen")
+    def test_reject_partial_output(self, request):
+        payload = {"stop_reason": "max_tokens", "content": [{"type": "text", "text": _TARGET}]}
+        request.return_value.__enter__.return_value.read.return_value = json.dumps(payload)
+        with self.assertRaisesRegex(ValueError, "完整"):
+            translate({**_REQUEST, "protocol": "messages"})
+
+
+class TestDeepSeek(unittest.TestCase):
+    @patch("urllib.request.urlopen")
+    def test_all_protocols_share_one_model_catalog(self, request):
+        request.return_value.__enter__.return_value.read.return_value = '{"data":[{"id":"deepseek-flash"}]}'
+        for protocol in ("chat", "responses", "messages"):
+            with self.subTest(protocol=protocol):
+                params = {**_REQUEST, "protocol": protocol, "baseUrl": "https://api.deepseek.com"}
+                self.assertEqual(list_models(params), ["deepseek-flash"])
+                sent = request.call_args.args[0]
+                self.assertEqual(sent.full_url, "https://api.deepseek.com/models")
+                self.assertEqual(sent.get_header("Authorization"), "Bearer example-test-value")
+
+    @patch("urllib.request.urlopen")
+    def test_routes_without_silent_fallback(self, request):
+        routes = {
+            "chat": "/chat/completions",
+            "responses": "/responses",
+            "messages": "/anthropic/v1/messages",
+        }
+        request.side_effect = urllib.error.HTTPError("url", 401, "error", {}, None)
+        for path in ("", "/v1", "/anthropic", "/anthropic/v1/messages"):
+            for protocol, route in routes.items():
+                with self.subTest(base=path, protocol=protocol):
+                    request.reset_mock()
+                    params = {**_REQUEST, "protocol": protocol, "baseUrl": "https://api.deepseek.com" + path}
+                    with self.assertRaisesRegex(ValueError, "401"):
+                        translate(params)
+                    request.assert_called_once()
+                    self.assertEqual(request.call_args.args[0].full_url, "https://api.deepseek.com" + route)
+
+    @patch("urllib.request.urlopen")
+    def test_unknown_protocol_fails_before_contacting_the_service(self, request):
+        with self.assertRaisesRegex(ValueError, "未知"):
+            translate({**_REQUEST, "protocol": "unknown"})
+        request.assert_not_called()
+
+
 class TestTeX(unittest.TestCase):
     @patch("urllib.request.urlopen")
     def test_reject_altered_commands_and_formulas(self, request):

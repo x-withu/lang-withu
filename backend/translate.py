@@ -15,6 +15,12 @@ from pathlib import Path
 
 __all__ = ["list_models", "translate"]
 
+_ENDPOINTS = {
+    "chat": "chat/completions",
+    "responses": "responses",
+    "messages": "messages",
+}
+
 _PROTECTED = re.compile(
     r"\\begin\{(?P<env>(?:equation|align|gather|multline|verbatim|lstlisting)\*?)\}.*?"
     r"\\end\{(?P=env)\}"
@@ -84,7 +90,7 @@ def translate(request: dict) -> str:
     if request["provider"] == "codex":
         answer = _codex(request, instructions, source)
     elif request["provider"] == "api":
-        answer = _chat_completions(request, instructions, source)
+        answer = _api_translation(request, instructions, source)
     else:
         raise ValueError("未知的翻译服务。")
     result = answer.strip()
@@ -140,43 +146,99 @@ def _codex(request: dict, instructions: str, source: str) -> str:
         return output.read_text(encoding="utf-8")
 
 
-def _api_request(request: dict, endpoint: str, body: dict | None = None) -> urllib.request.Request:
+def _api_request(
+    request: dict, endpoint: str, body: dict | None = None
+) -> urllib.request.Request:
     parsed = urllib.parse.urlsplit(request["baseUrl"].strip())
     if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username:
         raise ValueError("请检查 API 地址。")
-    base = parsed.path.rstrip("/").removesuffix("/chat/completions")
+    protocol = request.get("protocol", "chat")
+    if protocol not in _ENDPOINTS:
+        raise ValueError("未知的 API 协议。")
+    base = parsed.path.rstrip("/")
+    for suffix in _ENDPOINTS.values():
+        if base.endswith("/" + suffix):
+            base = base.removesuffix("/" + suffix)
+            break
+
+    messages = protocol == "messages"
+    if parsed.hostname == "api.deepseek.com" and base in {
+        "", "/v1", "/anthropic", "/anthropic/v1"
+    }:
+        # DeepSeek shares /models across all three protocols.
+        messages = messages and endpoint != "models"
+        base = "/anthropic/v1" if messages else ""
+    elif messages and not base and not parsed.path.rstrip("/").endswith("/messages"):
+        base = "/v1"
     url = parsed._replace(path=f"{base}/{endpoint}", fragment="").geturl()
     http_request = urllib.request.Request(url)
     if body is not None:
         http_request.data = json.dumps(body).encode()
         http_request.add_header("Content-Type", "application/json")
-    if request.get("apiKey"):
-        http_request.add_unredirected_header("Authorization", f"Bearer {request['apiKey']}")
+    key = request.get("apiKey")
+    if messages:
+        http_request.add_header("anthropic-version", "2023-06-01")
+        if key:
+            http_request.add_unredirected_header("x-api-key", key)
+    elif key:
+        http_request.add_unredirected_header("Authorization", f"Bearer {key}")
     return http_request
 
 
-def _chat_completions(request: dict, instructions: str, source: str) -> str:
-    body = {
-        "model": request["model"],
-        "messages": [
-            {"role": "system", "content": instructions},
-            {"role": "user", "content": source},
-        ],
-    }
-    http_request = _api_request(request, "chat/completions", body)
+def _api_translation(request: dict, instructions: str, source: str) -> str:
+    protocol = request.get("protocol", "chat")
+    if protocol not in _ENDPOINTS:
+        raise ValueError("未知的 API 协议。")
+    user = {"role": "user", "content": source}
+    body = {"model": request["model"]}
+    if protocol == "responses":
+        body.update(instructions=instructions, input=source, store=False)
+    elif protocol == "messages":
+        body.update(system=instructions, messages=[user], max_tokens=8192)
+    else:
+        body["messages"] = [{"role": "system", "content": instructions}, user]
+    http_request = _api_request(request, _ENDPOINTS[protocol], body)
     try:
         with urllib.request.urlopen(http_request, timeout=request["timeout"]) as response:
-            choice = json.load(response)["choices"][0]
-            if choice.get("finish_reason") in {"length", "content_filter"}:
-                raise ValueError("API 返回的译文不完整，请拆分单元格或检查模型。")
-            content = choice["message"]["content"]
-            if not isinstance(content, str):
-                raise ValueError("API 未返回文本。")
-            return content
+            payload = json.load(response)
+        return _extract_translation(protocol, payload)
     except urllib.error.HTTPError as exc:
-        raise ValueError(f"API 请求失败，HTTP {exc.code}。请检查地址、模型和密钥。") from exc
-    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
-        raise ValueError("请检查服务是否兼容 OpenAI Chat Completions。") from exc
+        raise ValueError(f"API 请求失败，HTTP {exc.code}。请检查协议、地址、模型和密钥。") from exc
+    except (KeyError, IndexError, AttributeError, TypeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"响应格式有误，请检查所选协议 {protocol}。") from exc
+
+
+def _extract_translation(protocol: str, payload: dict) -> str:
+    incomplete = "API 返回的译文不完整，请拆分单元格或检查模型。"
+    if protocol == "chat":
+        choice = payload["choices"][0]
+        if choice.get("finish_reason") not in {None, "stop"} or choice["message"].get("refusal"):
+            raise ValueError(incomplete)
+        content = choice["message"]["content"]
+        if not isinstance(content, str):
+            raise ValueError("API 未返回文本。")
+        return content
+
+    # Both formats can include reasoning beside the final assistant text.
+    if protocol == "responses":
+        if payload.get("status") != "completed" or payload.get("error") or payload.get("incomplete_details"):
+            raise ValueError(incomplete)
+        parts = []
+        for item in payload["output"]:
+            if item["type"] != "message" or item.get("role", "assistant") != "assistant":
+                continue
+            if item.get("status", "completed") != "completed":
+                raise ValueError(incomplete)
+            parts.extend(item["content"])
+        text_type = "output_text"
+    else:
+        if payload.get("stop_reason") not in {"end_turn", "stop_sequence"}:
+            raise ValueError(incomplete)
+        parts = payload["content"]
+        text_type = "text"
+    if any(part["type"] in {"refusal", "tool_use"} for part in parts):
+        raise ValueError(incomplete)
+    return "".join(part["text"] for part in parts if part["type"] == text_type)
 
 
 if __name__ == "__main__":

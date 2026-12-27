@@ -18,7 +18,10 @@ declare function acquireVsCodeApi(): {
   getState(): { cell: string, field: "source" | "target" } | undefined
 }
 
-type State = { type: "state", book: Book, name: string, provider: string, model: string, pending: string[], ack: number }
+type State = {
+  type: "state", book: Book, name: string, provider: string, protocol: "chat" | "responses" | "messages",
+  model: string, pending: string[], ack: number
+}
 type Status = { type: "status", text: string, id?: string, busy?: boolean, error?: boolean }
 const api = acquireVsCodeApi()
 const post = (type: string, fields = {}) => api.postMessage({ type, ...fields })
@@ -281,7 +284,10 @@ window.addEventListener("message", ({ data }: MessageEvent<State | Status>) => {
   root.querySelector("span")!.textContent = data.book.root.split(/[\\/]/).at(-1)!
   root.title = "打开 " + data.book.root
   file.textContent = data.name + ".tex"
-  service.querySelector("span")!.textContent = data.provider === "codex" ? "Codex" : "API"
+  const protocol = { chat: "Chat", responses: "Responses", messages: "Messages" }[data.protocol]
+  const serviceLabel = data.provider === "codex" ? "Codex" : protocol
+  service.querySelector("span")!.textContent = serviceLabel
+  service.title = "切换翻译服务和协议 · " + serviceLabel
   model.querySelector("span")!.textContent = data.model || "默认模型"
   model.title = "选择翻译模型 · " + (data.model || "Codex 默认模型")
   count.textContent = data.book.cells.length + " 个单元格" + (data.pending.length ? "　" + data.pending.length + " 格待翻译" : "")
