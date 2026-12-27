@@ -1,0 +1,322 @@
+import { EditorView, keymap, placeholder, drawSelection } from "@codemirror/view"
+import { Annotation, Transaction } from "@codemirror/state"
+import { defaultKeymap, history, undo, redo, indentWithTab } from "@codemirror/commands"
+import { bracketMatching, StreamLanguage, syntaxHighlighting, HighlightStyle } from "@codemirror/language"
+import { stex } from "@codemirror/legacy-modes/mode/stex"
+import { tags } from "@lezer/highlight"
+import {
+  createElement, type IconNode, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert,
+  CornerDownRight, FilePlus2, FileText, Languages, LoaderCircle, PanelsTopLeft, Play, Plus,
+  Save, Settings2, Square, Trash2, X
+} from "lucide"
+import type { Book, Cell, Change } from "../src/book"
+import "./notebook.css"
+
+declare function acquireVsCodeApi(): {
+  postMessage(message: unknown): void
+  setState(state: { cell: string, field: string }): void
+  getState(): { cell: string, field: "source" | "target" } | undefined
+}
+
+type State = { type: "state", book: Book, name: string, provider: string, pending: string[], ack: number }
+type Status = { type: "status", text: string, id?: string, busy?: boolean, error?: boolean }
+const api = acquireVsCodeApi()
+const post = (type: string, fields = {}) => api.postMessage({ type, ...fields })
+const icon = (node: IconNode) => createElement(node, { "aria-hidden": "true", width: 15, height: 15, "stroke-width": 1.8 })
+
+function element<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") {
+  const el = document.createElement(tag)
+  el.className = cls
+  if (text) el.textContent = text
+  return el
+}
+
+function button(symbol: IconNode, title: string, click: () => void, label = "", cls = "") {
+  const el = element("button", cls)
+  el.type = "button"
+  el.title = title
+  el.setAttribute("aria-label", title)
+  el.append(icon(symbol))
+  if (label) el.append(element("span", "", label))
+  el.addEventListener("click", click)
+  return el
+}
+
+let state: State | undefined
+let status: Status = { type: "status", text: "" }
+let seq = 0
+let focusAfter: string | undefined
+const rows = new Map<string, CellView>()
+const sendChange = (action: Change) => {
+  post("change", { action, seq: ++seq })
+  if (status.error || !status.busy) updateStatus({ type: "status", text: "" })
+}
+
+const header = element("header")
+const toolbar = element("div", "toolbar")
+const root = button(FileText, "打开主文件", () => post("tex"), "main.tex", "root")
+const file = element("strong", "filename")
+const service = button(Languages, "配置翻译服务", () => post("provider"), "Codex", "provider")
+service.append(icon(ChevronDown))
+const gear = button(Settings2, "章节设置", () => toggleSettings())
+const preview = button(PanelsTopLeft, "编译并在右侧预览 PDF", () => post("preview"), "PDF", "optional")
+const save = button(Save, "翻译改动并保存 (Ctrl+S)", () => post("save"), "翻译并保存", "primary")
+const cancel = button(Square, "停止翻译", () => post("cancel"), "停止", "stop")
+cancel.hidden = true
+toolbar.append(root, icon(ChevronRight), file, element("div", "space"), service, gear, preview, save, cancel)
+const settings = element("form", "settings")
+settings.hidden = true
+function setting(label: string) {
+  const wrap = element("label", "", label)
+  const input = element("input")
+  input.required = true
+  wrap.append(input)
+  settings.append(wrap)
+  return input
+}
+const rootInput = setting("主文件相对路径")
+const sourceInput = setting("原文语言")
+const targetInput = setting("译文语言")
+const apply = button(Check, "应用章节设置", () => {}, "应用", "primary")
+apply.type = "submit"
+settings.append(apply, button(X, "关闭设置", () => toggleSettings()))
+settings.addEventListener("submit", e => {
+  e.preventDefault()
+  sendChange({ type: "settings", root: rootInput.value, sourceLanguage: sourceInput.value, targetLanguage: targetInput.value })
+  toggleSettings()
+})
+
+function toggleSettings() {
+  if (!state) return
+  settings.hidden = !settings.hidden
+  gear.classList.toggle("selected", !settings.hidden)
+  if (!settings.hidden) {
+    rootInput.value = state.book.root
+    sourceInput.value = state.book.sourceLanguage
+    targetInput.value = state.book.targetLanguage
+    rootInput.focus()
+  }
+}
+
+const meta = element("div", "meta")
+const count = element("span", "count")
+const info = element("span", "info")
+info.setAttribute("role", "status")
+meta.append(count, info, element("div", "space"),
+  button(FilePlus2, "在同一目录新建章节", () => post("newChapter"), "新建章节"),
+  button(Settings2, "自定义翻译提示词", () => post("prompt"), "提示词"))
+const error = element("div", "error")
+error.setAttribute("role", "alert")
+error.hidden = true
+const errorText = element("span")
+error.append(icon(CircleAlert), errorText, button(X, "关闭", () => updateStatus({ type: "status", text: "" })))
+header.append(toolbar, settings, meta, error)
+const cells = element("main")
+const footer = element("footer")
+const append = button(Plus, "在末尾添加单元格", () => {
+  if (state) insert(state.book.cells.at(-1)!.id)
+}, "添加单元格", "add")
+footer.append(append, element("div", "hint", "Ctrl + Enter  翻译当前格　 ·　 Ctrl + S  翻译改动并保存"))
+document.body.append(header, cells, footer)
+
+function updateStatus(next: Status) {
+  const finished = status.busy && !next.busy
+  status = next
+  error.hidden = !next.error
+  errorText.textContent = next.error ? next.text : ""
+  info.replaceChildren()
+  if (!next.error && next.text) info.append(icon(next.busy ? LoaderCircle : Check), next.text)
+  info.classList.toggle("busy", !!next.busy)
+  cancel.hidden = !next.id
+  save.hidden = !!next.id
+  preview.disabled = save.disabled = !!next.busy
+  renderCells()
+  if (finished) restoreFocus()
+}
+
+function restoreFocus() {
+  const last = api.getState()
+  if (last && document.hasFocus() && document.activeElement === document.body) {
+    rows.get(last.cell)?.[last.field].focus()
+  }
+}
+
+function insert(id: string) {
+  focusAfter = id
+  sendChange({ type: "insert", id })
+}
+
+function run(id: string) {
+  if (!status.busy) post("run", { id })
+}
+
+const remote = Annotation.define<boolean>()
+const language = StreamLanguage.define(stex)
+const highlight = HighlightStyle.define([
+  { tag: [tags.keyword, tags.tagName, tags.atom], color: "var(--tex-command)" },
+  { tag: [tags.number, tags.string], color: "var(--tex-string)" },
+  { tag: tags.comment, color: "var(--tex-comment)", fontStyle: "italic" },
+  { tag: [tags.brace, tags.bracket, tags.special(tags.string)], color: "var(--tex-delimiter)" }
+])
+
+function editor(container: HTMLElement, cell: Cell, field: "source" | "target") {
+  return new EditorView({
+    parent: container, doc: cell[field],
+    extensions: [
+      language, syntaxHighlighting(highlight), EditorView.lineWrapping, history(), drawSelection(), bracketMatching(),
+      keymap.of([...defaultKeymap, indentWithTab]),
+      EditorView.contentAttributes.of({ "aria-label": field === "source" ? "原文" : "译文", spellcheck: "false" }),
+      placeholder(field === "source" ? "输入原文或 LaTeX…" : "译文将在这里显示，也可直接编辑"),
+      EditorView.domEventHandlers({
+        focus: () => { api.setState({ cell: cell.id, field }) }
+      }),
+      EditorView.updateListener.of(update => {
+        if (!update.docChanged || update.transactions.some(t => t.annotation(remote))) return
+        sendChange({ type: "edit", id: cell.id, field, value: update.state.doc.toString() })
+      })
+    ]
+  })
+}
+
+function syncText(view: EditorView, value: string) {
+  if (view.state.doc.toString() === value) return
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value },
+    annotations: [remote.of(true), Transaction.addToHistory.of(false)] })
+}
+
+class CellView {
+  readonly node = element("article")
+  readonly source: EditorView
+  readonly target: EditorView
+  private index = element("span", "index")
+  private sourceLabel = element("span", "lang")
+  private targetLabel = element("span", "lang")
+  private badge = element("span", "badge")
+  private play: HTMLButtonElement
+  private up: HTMLButtonElement
+  private down: HTMLButtonElement
+
+  constructor(cell: Cell) {
+    const id = cell.id
+    this.node.dataset.id = id
+    const top = element("div", "bar")
+    const actions = element("div", "tools")
+    this.up = button(ArrowUp, "上移", () => sendChange({ type: "up", id }))
+    this.down = button(ArrowDown, "下移", () => sendChange({ type: "down", id }))
+    actions.append(this.up, this.down,
+      button(Plus, "在下方插入单元格", () => insert(id)),
+      button(Trash2, "删除单元格", () => sendChange({ type: "delete", id }), "", "delete"))
+    this.play = button(Play, "翻译当前格 (Ctrl+Enter)", () => run(id), "翻译", "play")
+    top.append(this.index, this.sourceLabel, element("div", "space"), actions, this.play)
+    const input = element("div", "source")
+    const output = element("div", "target")
+    const bottom = element("div", "bar")
+    bottom.append(icon(CornerDownRight), this.targetLabel, this.badge)
+    output.append(bottom)
+    this.node.append(top, input, output)
+    this.source = editor(input, cell, "source")
+    this.target = editor(output, cell, "target")
+  }
+
+  sync(data: State, cell: Cell, i: number) {
+    const working = cell.id === status.id
+    const stale = data.pending.includes(cell.id)
+    this.index.textContent = String(i + 1).padStart(2, "0")
+    this.sourceLabel.textContent = data.book.sourceLanguage
+    this.targetLabel.textContent = data.book.targetLanguage
+    this.badge.textContent = working ? "翻译中…" : stale ? "待翻译" : cell.manual ? "已手改" : cell.target ? "已翻译" : ""
+    this.badge.classList.toggle("pending", stale || working)
+    this.play.disabled = !!status.busy
+    this.play.title = cell.manual ? "重新翻译会替换手改译文" : "翻译当前格 (Ctrl+Enter)"
+    this.up.disabled = i === 0
+    this.down.disabled = i === data.book.cells.length - 1
+    this.node.classList.toggle("working", working)
+    syncText(this.source, cell.source)
+    syncText(this.target, cell.target)
+  }
+
+  destroy() {
+    this.source.destroy()
+    this.target.destroy()
+    this.node.remove()
+  }
+}
+
+function renderCells() {
+  if (!state || state.ack < seq) return
+  const data = state
+  const ids = new Set(data.book.cells.map(c => c.id))
+  for (const [id, row] of rows) {
+    if (!ids.has(id)) {
+      row.destroy()
+      rows.delete(id)
+    }
+  }
+  data.book.cells.forEach((cell, i) => {
+    let row = rows.get(cell.id)
+    if (!row) {
+      row = new CellView(cell)
+      rows.set(cell.id, row)
+    }
+    if (cells.children[i] !== row.node) cells.insertBefore(row.node, cells.children[i] ?? null)
+    row.sync(data, cell, i)
+    if (focusAfter && i && data.book.cells[i - 1].id === focusAfter) {
+      focusAfter = undefined
+      row.source.focus()
+      row.node.scrollIntoView({ block: "nearest" })
+    }
+  })
+}
+
+window.addEventListener("message", ({ data }: MessageEvent<State | Status>) => {
+  if (data.type === "status") {
+    updateStatus(data)
+    return
+  }
+  if (data.type !== "state" || data.ack < seq) return
+  const initial = !state
+  state = data
+  root.querySelector("span")!.textContent = data.book.root.split(/[\\/]/).at(-1)!
+  root.title = "打开 " + data.book.root
+  file.textContent = data.name + ".tex"
+  service.querySelector("span")!.textContent = data.provider === "codex" ? "Codex" : "API"
+  count.textContent = data.book.cells.length + " 个单元格" + (data.pending.length ? "　" + data.pending.length + " 格待翻译" : "")
+  renderCells()
+  if (initial) {
+    const last = api.getState()
+    const focus = last && rows.get(last.cell)
+    if (focus) focus[last.field].focus()
+    else rows.get((data.book.cells.find(c => !c.source && !c.target) ?? data.book.cells[0]).id)?.source.focus()
+  }
+})
+
+window.addEventListener("focus", () => requestAnimationFrame(restoreFocus))
+window.addEventListener("keydown", e => {
+  if (e.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey) return
+  const id = (e.target as HTMLElement)?.closest("article")?.dataset.id
+  const row = id && rows.get(id)
+  if (row && ["z", "y"].includes(e.key.toLowerCase())) {
+    // Run only one undo stack. VS Code otherwise also reverts the JSON edit.
+    const editor = row.source.hasFocus ? row.source : row.target.hasFocus ? row.target : null
+    if (editor) {
+      const reverse = e.shiftKey || e.key.toLowerCase() === "y"
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      if (!(reverse ? redo : undo)(editor)) post(reverse ? "redo" : "undo")
+      return
+    }
+  }
+  if (e.shiftKey) return
+  if (e.key.toLowerCase() === "s") {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    post("save")
+  } else if (e.key === "Enter") {
+    if (id) {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      run(id)
+    }
+  }
+}, true)
+post("ready")

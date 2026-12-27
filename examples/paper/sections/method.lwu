@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "root": "../main.tex",
+  "sourceLanguage": "中文",
+  "targetLanguage": "English",
+  "cells": [
+    {
+      "id": "method-1",
+      "source": "\\section{方法}\\label{sec:method}",
+      "target": "\\section{Method}\\label{sec:method}",
+      "translatedFrom": "f2a89a6fc8cb78bcd7b90f5e97092f2c2d8edf00e3628837d5f55396173ab490"
+    },
+    {
+      "id": "method-2",
+      "source": "设 $C$ 为候选集合，$R$ 为用户要求的集合。对于每个候选项 $c \\in C$，我们逐一检查它是否满足 $R$ 中的每项要求。",
+      "target": "Let $C$ denote the set of candidates and $R$ the set of user requirements. For each candidate $c \\in C$, we check whether it meets every requirement in $R$.",
+      "translatedFrom": "a54d5e3f5204da5f4a6f9d9f55799ce04a65d1a446f16d7bb3d530c0d8670d67"
+    },
+    {
+      "id": "method-3",
+      "source": "",
+      "target": ""
+    }
+  ],
+  "exported": "f9ad0677ef7f20088a5dd18e0186e826e5f80e302f32145c294fe6533c95da53"
+}

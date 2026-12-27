@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.vsix
+*.pyc
+__pycache__/
+.venv/
+.ruff_cache/
+.output/
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.synctex.gz

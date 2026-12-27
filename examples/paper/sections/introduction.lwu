@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "root": "../main.tex",
+  "sourceLanguage": "中文",
+  "targetLanguage": "English",
+  "cells": [
+    {
+      "id": "introduction-1",
+      "source": "\\section{引言}\\label{sec:intro}",
+      "target": "\\section{Introduction}\\label{sec:intro}",
+      "translatedFrom": "059bb9edbc43bfa961ca0f470e4926ab2e638b4b292e349233fbf1ea862de3c8"
+    },
+    {
+      "id": "introduction-2",
+      "source": "用户提出的要求有时会相互冲突。当没有任何选项满足全部要求时，模型应当指出冲突，并询问用户愿意调整哪一项要求。",
+      "target": "User requirements sometimes conflict. When no option meets all requirements, the model should identify the conflict and ask which requirement the user is willing to revise.",
+      "translatedFrom": "ae40376ae056b835fb443dde0108a31cc7ce2f103acbaf8ebc28ada90462ea40"
+    },
+    {
+      "id": "introduction-3",
+      "source": "",
+      "target": ""
+    }
+  ],
+  "exported": "3725134cfb51c1cb359bf63a1d42d0f989e54dbcd51cf88e5f9a18cfd5cdcc79"
+}

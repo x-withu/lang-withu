@@ -1,0 +1,9 @@
+**/*
+!dist/*.js
+!dist/*.css
+!backend/*.py
+!.github/assets/icon.png
+!.github/assets/NOTICE.txt
+!package.json
+!README.md
+!THIRD_PARTY_NOTICES.txt

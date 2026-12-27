@@ -1,0 +1,117 @@
+<p align="center">
+  <img src="./.github/assets/logo.png" alt="Lang WithU Logo" width="84"/>
+</p>
+
+<h1 align="center">Lang WithU</h1>
+
+<p align="center">
+  <strong>在 VS Code 里用中文写 LaTeX，按一次 Ctrl+S 预览英文论文</strong>
+</p>
+
+<p align="center">
+  <a href="https://code.visualstudio.com/">
+    <img src="https://img.shields.io/badge/VS%20Code-1.100%2B-007ACC" alt="VS Code 1.100+"/>
+  </a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=James-Yu.latex-workshop">
+    <img src="https://img.shields.io/badge/LaTeX-Workshop-008080" alt="LaTeX Workshop"/>
+  </a>
+  <a href="https://www.python.org/">
+    <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB" alt="Python 3.10+"/>
+  </a>
+  <a href="https://docs.astral.sh/uv/">
+    <img src="https://img.shields.io/badge/uv-managed-DE5FE9" alt="uv"/>
+  </a>
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/x-withu/lang-withu/main/.github/assets/writing-dark.png"/>
+  <img src="./.github/assets/writing.png" alt="左侧在单元格里对照编辑中文原文和英文译文，右侧预览包含引言、方法和公式的完整 PDF" width="100%"/>
+</picture>
+
+## 软件特性
+
+- **逐段翻译**　像写 Jupyter Notebook 一样，每格写一段。原文在上，译文在下，两栏都能直接编辑。
+- **只翻译改动**　修改一段，保存时只翻译这一段。其他段落中手动润色过的英文会保留。
+- **保留 LaTeX 结构**　自动检查常见公式、命令、引用和标签。发现差异时保留原译文，提示你检查对应单元格。
+- **多文件写作**　每章生成独立的 `.tex` 文件。LaTeX Workshop 沿用工程的编译配置，在右侧更新整篇论文的 PDF。
+
+## 快速开始
+
+### 1. 安装插件
+
+准备好 [VS Code](https://code.visualstudio.com/)、[uv](https://docs.astral.sh/uv/)、Python 3.10+ 和可编译 LaTeX 的环境。默认使用已登录的 [Codex CLI](https://developers.openai.com/codex/cli/)，也可以直接[配置自己的 API](#翻译设置)。
+
+从源码安装需要 Git 和 [Node.js 22+](https://nodejs.org/)。使用 WSL 时，请在 WSL 终端执行以下命令。
+
+```bash
+git clone https://github.com/x-withu/lang-withu.git
+cd lang-withu
+npm ci
+npm run package -- --out lang-withu.vsix
+code --install-extension James-Yu.latex-workshop
+code --install-extension ./lang-withu.vsix
+```
+
+<details>
+<summary>也可以把这段话复制给你的 Agent</summary>
+
+> 请从 https://github.com/x-withu/lang-withu.git 安装 Lang WithU。检查当前 VS Code 环境中的 Node.js 22+、uv、Python 3.10+、LaTeX Workshop 和 LaTeX 编译工具。按 README 打包并安装 VSIX，打开示例论文的 method.lwu，点 PDF 确认能编译整篇论文。如果 Codex CLI 已登录，沿用已有登录状态。否则提醒我在插件里配置翻译服务。
+
+</details>
+
+### 2. 试写一段
+
+打开[示例工程](./examples/paper)。在 [method.lwu](./examples/paper/sections/method.lwu) 第三个单元格的上栏输入下面这段内容，按 `Ctrl+S`。
+
+```tex
+满足所有要求的候选项构成可行集 $F$。
+\[F = \{c \in C \mid \forall r \in R,\; r(c) = 1\}.\]
+```
+
+下栏会出现英文译文。试着把第一句改成 `Candidates meeting all requirements form the feasible set $F$.`，再次保存。右侧 PDF 会采用你修改的英文，公式保持原样。
+
+| 操作 | 效果 |
+| --- | --- |
+| `Ctrl+S` | 保存原文，翻译当前章节所有待翻译的单元格，导出 TeX 并更新 PDF |
+| `Ctrl+Enter` 或点击「翻译」 | 只重新翻译当前格，替换该格已有译文，包括手改内容 |
+| 直接修改下栏 | 沿用手改译文，直到原文或语言改变，或你主动重新翻译 |
+| 点击「PDF」 | 用现有译文编译主文件，跳过翻译 |
+
+在 macOS 上用 `Cmd` 代替 `Ctrl`。VS Code 定时自动保存只保存写作本。翻译时可以继续编辑，过期的翻译结果会自动丢弃。
+
+### 3. 写自己的论文
+
+- **新论文**　打开命令面板，执行 `Lang WithU: 新建论文工程`。
+- **新增章节**　右击工程中的章节目录，选择 `Lang WithU: 新建章节`。创建后可将 `\input` 命令插入主文件，也可复制后自行选择插入位置。
+- **已有英文章节**　右击章节的 `.tex` 文件，选择 `Lang WithU: 打开对应的写作本`。首次导入按空行分段，已有英文会填入上下两栏。逐段把上栏替换成中文即可。
+
+以示例工程为例，[main.tex](./examples/paper/main.tex) 通过 `\input{sections/method}` 引用方法章节。
+
+```text
+paper/
+├── main.tex
+└── sections/
+    ├── introduction.lwu
+    ├── introduction.tex
+    ├── method.lwu          # 写作本，保存每格的原文、译文和翻译状态
+    └── method.tex          # 按单元格顺序拼接的英文 LaTeX
+```
+
+建议将 `.lwu` 和 `.tex` 一起纳入版本控制。平时在下栏修订英文。若同名 TeX 在外部被修改，插件会暂停覆盖并提示你处理。主文件另有名称时，可在章节设置里指定相对路径。
+
+## 翻译设置
+
+点击顶部的 **Codex** 或 **API** 切换翻译服务。点击 **提示词** 补充研究方向、术语对照或写作要求。
+
+| 设置 | 用法 |
+| --- | --- |
+| Codex CLI | 默认使用本机已登录的 Codex。可通过 `langWithu.codex.path` 和 `langWithu.codex.model` 指定程序路径和模型 |
+| 自定义 API | 选择兼容 OpenAI Chat Completions 的服务，填写地址、模型和密钥。支持免密的本地服务 |
+| 语言 | 默认为中文到学术英语。在章节设置里修改当前章的语言。新章节的默认值由 `langWithu.sourceLanguage` 和 `langWithu.targetLanguage` 控制 |
+| 自动编译 | `langWithu.autoPreview` 默认开启。关闭后可点击「PDF」手动编译 |
+
+每次翻译会把该格原文、语言和提示词交给所选服务。使用本机 Codex CLI 时，模型仍可能在云端运行。API 密钥按服务地址保存在 VS Code SecretStorage 中。
+
+## 本地开发
+
+安装依赖后运行 `npm test` 检查类型和单元测试，按 `F5` 打开调试窗口。运行 `npm run package` 生成 VSIX。

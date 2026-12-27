@@ -1,0 +1,245 @@
+import * as vscode from "vscode"
+import { randomBytes } from "node:crypto"
+import { type Change, type Book, accept, change, decode, encode, pending } from "./book"
+import { newProject, newChapter, openNotebook, editorId, exportTex, resolveRoot, findRoot } from "./project"
+import { translate, configure, setKey } from "./provider"
+import { build, showPdf } from "./workshop"
+import path from "node:path"
+
+type Action = { type: "run" | "save" | "preview", id?: string }
+type Message = Action | { type: "change", action: Change, seq: number }
+  | { type: "ready" | "cancel" | "provider" | "tex" | "prompt" | "undo" | "redo" | "newChapter" }
+
+const sessions = new Set<Session>()
+const active = () => [...sessions].find(session => session.panel.active)
+const describe = (e: unknown) => e instanceof Error ? e.message : String(e)
+
+export function activate(ctx: vscode.ExtensionContext) {
+  const register = (id: string, fn: (...args: any[]) => unknown) => {
+    ctx.subscriptions.push(vscode.commands.registerCommand("langWithu." + id, async (...args) => {
+      try { await fn(...args) }
+      catch (e) { void vscode.window.showErrorMessage(describe(e)) }
+    }))
+  }
+  register("newProject", newProject)
+  register("newChapter", newChapter)
+  register("openNotebook", openNotebook)
+  register("setApiKey", () => setKey(ctx))
+  register("configure", () => configure(ctx))
+  register("save", () => active()?.start({ type: "save" }))
+  register("preview", () => active()?.start({ type: "preview" }))
+
+  ctx.subscriptions.push(vscode.window.registerCustomEditorProvider(editorId, {
+    async resolveCustomTextEditor(document, panel) {
+      if (!document.getText().trim()) {
+        const book = decode("")
+        const root = await findRoot(document.uri)
+        if (root) book.root = path.relative(path.dirname(document.fileName), root).split(path.sep).join("/")
+        await replace(document, book)
+      }
+      const session = new Session(ctx, document, panel)
+      sessions.add(session)
+    }
+  }, { webviewOptions: { retainContextWhenHidden: true }, supportsMultipleEditorsPerDocument: false }))
+
+  // A fresh VS Code window can restore a command-line file before discovering custom editors.
+  const startup = vscode.window.activeTextEditor
+  if (startup && /\.lwu$/i.test(startup.document.fileName) && !startup.document.isDirty) {
+    const uri = startup.document.uri
+    const associations = vscode.workspace.getConfiguration("workbench").get<Record<string, string>>("editorAssociations")
+    if (!associations?.["*.lwu"] || associations["*.lwu"] === editorId) {
+      void vscode.commands.executeCommand("reopenActiveEditorWith", editorId).then(undefined, () =>
+        vscode.commands.executeCommand("vscode.openWith", uri, editorId, { viewColumn: startup.viewColumn }))
+    }
+  }
+}
+
+export function deactivate() {
+  for (const session of sessions) session.dispose()
+}
+
+async function replace(doc: vscode.TextDocument, book: Book) {
+  const edit = new vscode.WorkspaceEdit()
+  const text = doc.getText()
+  const next = encode(book)
+  if (next === text) return
+  edit.replace(doc.uri, new vscode.Range(doc.positionAt(0), doc.positionAt(text.length)), next)
+  if (!await vscode.workspace.applyEdit(edit)) throw new Error("文档已改变，请重试。")
+}
+
+class Session {
+  private readonly disposables: vscode.Disposable[] = []
+  private writes: Promise<unknown> = Promise.resolve()
+  private jobs: Promise<unknown> = Promise.resolve()
+  private ack = 0
+  private applying = false
+  private saving = false
+  private manualSave = false
+  private controller?: AbortController
+  private stopped = false
+  private queuedPreview = false
+
+  constructor(private ctx: vscode.ExtensionContext, private doc: vscode.TextDocument, readonly panel: vscode.WebviewPanel) {
+    const view = panel.webview
+    const assets = vscode.Uri.joinPath(ctx.extensionUri, "dist")
+    view.options = { enableScripts: true, localResourceRoots: [assets] }
+    const url = (file: string) => view.asWebviewUri(vscode.Uri.joinPath(assets, file)).toString()
+    const nonce = randomBytes(18).toString("base64")
+    this.disposables.push(
+      view.onDidReceiveMessage((message: Message) => this.message(message).catch(e => this.fail(e))),
+      vscode.workspace.onDidChangeTextDocument(e => {
+        if (e.document === doc && e.contentChanges.length && !this.applying) this.sync()
+      }),
+      vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration("langWithu")) this.sync() }),
+      vscode.workspace.onWillSaveTextDocument(e => {
+        if (e.document === doc) this.manualSave = !this.saving && e.reason === vscode.TextDocumentSaveReason.Manual
+      }),
+      vscode.workspace.onDidSaveTextDocument(d => {
+        if (d === doc && !this.saving && this.manualSave && panel.active && !this.controller) {
+          this.manualSave = false
+          void this.start({ type: "save" })
+        }
+      }),
+      panel.onDidChangeViewState(() => {
+        if (panel.active && this.queuedPreview) {
+          this.queuedPreview = false
+          void this.start({ type: "preview" })
+        }
+      }),
+      panel.onDidDispose(() => this.dispose())
+    )
+    view.html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${view.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <link rel="stylesheet" href="${url("notebook.css")}"></head>
+      <body><script nonce="${nonce}" src="${url("notebook.js")}"></script></body></html>`
+  }
+
+  dispose() {
+    this.stopped = true
+    this.controller?.abort()
+    sessions.delete(this)
+    this.disposables.forEach(d => d.dispose())
+  }
+
+  private post(message: object) {
+    if (!this.stopped) void this.panel.webview.postMessage(message)
+  }
+
+  private fail(error: unknown) {
+    if (this.stopped) return
+    this.post({ type: "status", error: true, text: describe(error) })
+  }
+
+  private sync() {
+    try {
+      const b = decode(this.doc.getText())
+      const provider = vscode.workspace.getConfiguration("langWithu", this.doc.uri).get("provider")
+      this.post({
+        type: "state", book: b, ack: this.ack, provider,
+        name: path.basename(this.doc.fileName, ".lwu"),
+        pending: b.cells.filter(c => pending(b, c)).map(c => c.id)
+      })
+    } catch (e) { this.fail(e) }
+  }
+
+  private async message(m: Message) {
+    switch (m.type) {
+      case "ready": {
+        this.ack = 0
+        this.sync()
+        if (vscode.workspace.getConfiguration("langWithu", this.doc.uri).get("autoPreview")) {
+          const root = resolveRoot(this.doc.uri, decode(this.doc.getText()))
+          await showPdf(root, this.panel)
+        }
+        break
+      }
+      case "change": await this.write(b => change(b, m.action), m.seq); break
+      case "provider": await configure(this.ctx); break
+      case "prompt": await vscode.commands.executeCommand("workbench.action.openSettings", "langWithu.prompt"); break
+      case "newChapter": await newChapter(vscode.Uri.file(path.dirname(this.doc.fileName))); break
+      case "tex": await vscode.window.showTextDocument(resolveRoot(this.doc.uri, decode(this.doc.getText())), { preview: false }); break
+      case "undo": case "redo": await vscode.commands.executeCommand(m.type); break
+      case "cancel": this.controller?.abort(); break
+      case "save": case "run": case "preview": await this.start(m); break
+    }
+  }
+
+  // Serialize document edits, leaving the editor responsive during a model request.
+  private queue<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.writes.then(task)
+    this.writes = result.catch(() => {})
+    return result
+  }
+
+  private write(changeBook: (book: Book) => void, seq?: number) {
+    return this.queue(async () => {
+      const book = decode(this.doc.getText())
+      changeBook(book)
+      this.applying = true
+      try { await replace(this.doc, book) }
+      finally {
+        this.applying = false
+        if (seq !== undefined) this.ack = seq
+        this.sync()
+      }
+    })
+  }
+
+  private saveSource() {
+    return this.queue(async () => {
+      this.saving = true
+      try {
+        if (this.doc.isDirty && !await this.doc.save()) throw new Error("写作本保存失败，请检查文件权限。")
+        return decode(this.doc.getText())
+      } finally { this.saving = false }
+    })
+  }
+
+  start(action: Action) {
+    this.jobs = this.jobs.then(() => this.process(action)).catch(e => this.fail(e))
+    return this.jobs
+  }
+
+  private async process(action: Action) {
+    if (this.stopped) return
+    const controller = this.controller = new AbortController()
+    const errors: string[] = []
+    try {
+      const book = await this.saveSource()
+      const work = book.cells.filter(c => action.type === "run" ? c.id === action.id :
+        action.type === "save" && pending(book, c))
+      for (const cell of work) {
+        if (controller.signal.aborted) break
+        const number = book.cells.indexOf(cell) + 1
+        this.post({ type: "status", text: "正在翻译第 " + number + " 格", busy: true, id: cell.id })
+        try {
+          const result = await translate(this.ctx, this.doc.uri, book, cell.source, controller.signal)
+          if (controller.signal.aborted) break
+          await this.write(current => {
+            if (!accept(current, book, cell, result)) errors.push("第 " + number + " 格已修改，请再次保存。")
+          })
+        } catch (e) {
+          if (!controller.signal.aborted) errors.push("第 " + number + " 格 · " + describe(e))
+        }
+      }
+      if (this.stopped) return
+      const latest = await this.saveSource()
+      const hash = await exportTex(this.doc.uri, latest)
+      if (latest.exported !== hash) {
+        await this.write(current => { current.exported = hash })
+        await this.saveSource()
+      }
+      const auto = vscode.workspace.getConfiguration("langWithu", this.doc.uri).get("autoPreview")
+      if ((auto || action.type === "preview") && !controller.signal.aborted && (!errors.length || hash !== book.exported)) {
+        if (!this.panel.active) this.queuedPreview = true
+        else {
+          this.post({ type: "status", busy: true, text: "正在编译 " + path.basename(latest.root) })
+          await build(resolveRoot(this.doc.uri, latest), this.panel)
+        }
+      }
+      if (errors.length) throw new Error(errors.join(" "))
+      this.post({ type: "status", text: controller.signal.aborted ? "已停止翻译" : "已保存" })
+    } finally { this.controller = undefined }
+  }
+}

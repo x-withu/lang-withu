@@ -1,0 +1,227 @@
+{
+  "name": "lang-withu",
+  "displayName": "Lang WithU",
+  "publisher": "dwj601",
+  "description": "在 VS Code 里逐段写中文 LaTeX，按 Ctrl+S 翻译改动，预览整篇英文论文。",
+  "icon": ".github/assets/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/x-withu/lang-withu.git"
+  },
+  "homepage": "https://github.com/x-withu/lang-withu#readme",
+  "bugs": {
+    "url": "https://github.com/x-withu/lang-withu/issues"
+  },
+  "keywords": [
+    "latex",
+    "translation",
+    "notebook",
+    "academic writing",
+    "codex",
+    "论文写作",
+    "翻译"
+  ],
+  "version": "0.1.0",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "categories": [
+    "Other",
+    "Machine Learning"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "test": "npm run check && node --import tsx --test tests/*.test.ts && uv run --offline --no-project python -m unittest discover -s tests -v",
+    "vscode:prepublish": "npm run check && npm run build",
+    "package": "vsce package --no-dependencies --githubBranch main --skip-license"
+  },
+  "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/legacy-modes": "^6.5.5",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
+    "@lezer/highlight": "^1.2.5",
+    "@types/node": "^22.20.8",
+    "@types/vscode": "^1.100.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "lucide": "^1.96.0",
+    "tsx": "^4.23.16",
+    "typescript": "5.9"
+  },
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "langWithu.notebook",
+        "displayName": "Lang WithU",
+        "selector": [
+          {
+            "filenamePattern": "*.lwu"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "commands": [
+      {
+        "command": "langWithu.newProject",
+        "title": "新建论文工程",
+        "category": "Lang WithU"
+      },
+      {
+        "command": "langWithu.newChapter",
+        "title": "新建章节",
+        "category": "Lang WithU"
+      },
+      {
+        "command": "langWithu.openNotebook",
+        "title": "打开对应的写作本",
+        "category": "Lang WithU"
+      },
+      {
+        "command": "langWithu.save",
+        "title": "翻译改动并保存",
+        "category": "Lang WithU"
+      },
+      {
+        "command": "langWithu.configure",
+        "title": "配置翻译服务",
+        "category": "Lang WithU"
+      },
+      {
+        "command": "langWithu.setApiKey",
+        "title": "设置 API 密钥",
+        "category": "Lang WithU"
+      },
+      {
+        "command": "langWithu.preview",
+        "title": "编译并在右侧预览 PDF",
+        "category": "Lang WithU"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "langWithu.newChapter",
+          "when": "explorerResourceIsFolder",
+          "group": "2_workspace@50"
+        },
+        {
+          "command": "langWithu.openNotebook",
+          "when": "resourceExtname == .tex",
+          "group": "navigation@90"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "langWithu.save",
+          "when": "activeCustomEditorId == langWithu.notebook"
+        },
+        {
+          "command": "langWithu.preview",
+          "when": "activeCustomEditorId == langWithu.notebook"
+        },
+        {
+          "command": "langWithu.openNotebook",
+          "when": "resourceExtname == .tex"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "langWithu.save",
+        "key": "ctrl+s",
+        "mac": "cmd+s",
+        "when": "activeCustomEditorId == langWithu.notebook"
+      }
+    ],
+    "configuration": {
+      "title": "Lang WithU",
+      "properties": {
+        "langWithu.provider": {
+          "type": "string",
+          "enum": [
+            "codex",
+            "api"
+          ],
+          "default": "codex",
+          "scope": "machine",
+          "description": "使用本机 Codex CLI 或兼容 OpenAI Chat Completions 的服务。"
+        },
+        "langWithu.api.baseUrl": {
+          "type": "string",
+          "default": "https://api.openai.com/v1",
+          "scope": "machine",
+          "description": "API 基础地址或完整的 /chat/completions 地址。"
+        },
+        "langWithu.api.model": {
+          "type": "string",
+          "default": "gpt-4.1-mini",
+          "scope": "machine",
+          "description": "API 模型名。密钥通过命令 Lang WithU: 设置 API 密钥 保存。"
+        },
+        "langWithu.codex.path": {
+          "type": "string",
+          "default": "codex",
+          "scope": "machine",
+          "description": "Codex CLI 可执行文件路径。默认自动查找。"
+        },
+        "langWithu.codex.model": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "可选。留空使用 Codex CLI 默认模型。"
+        },
+        "langWithu.prompt": {
+          "type": "string",
+          "default": "",
+          "description": "补充翻译要求，可填写研究方向、术语对照和行文风格。",
+          "scope": "resource"
+        },
+        "langWithu.sourceLanguage": {
+          "type": "string",
+          "default": "中文",
+          "description": "新建章节的原文语言。",
+          "scope": "resource"
+        },
+        "langWithu.targetLanguage": {
+          "type": "string",
+          "default": "English",
+          "description": "新建章节的目标语言。",
+          "scope": "resource"
+        },
+        "langWithu.timeoutSeconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 900,
+          "default": 120,
+          "description": "每个单元格的翻译超时秒数。",
+          "scope": "resource"
+        },
+        "langWithu.autoPreview": {
+          "type": "boolean",
+          "default": true,
+          "description": "保存后自动编译主文件并在右侧打开 LaTeX Workshop 预览。",
+          "scope": "resource"
+        }
+      }
+    }
+  }
+}

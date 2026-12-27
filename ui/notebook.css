@@ -1,0 +1,96 @@
+:root {
+  color-scheme: light dark;
+  --fg: var(--vscode-editor-foreground);
+  --bg: var(--vscode-editor-background);
+  --soft: color-mix(in srgb, var(--fg) 3%, var(--bg));
+  --muted: var(--vscode-descriptionForeground);
+  --rule: color-mix(in srgb, var(--fg) 15%, var(--bg));
+  --focus: var(--vscode-focusBorder);
+  --accent: var(--vscode-textLink-foreground);
+  --tex-command: #569cd6;
+  --tex-delimiter: #d7ba7d;
+  --tex-string: #b5cea8;
+  --tex-comment: #85aa77;
+}
+.vscode-light, .vscode-high-contrast-light {
+  --tex-command: #1559ad;
+  --tex-delimiter: #8a5317;
+  --tex-string: #06604d;
+  --tex-comment: #247126;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { background: var(--bg); color: var(--fg); padding: 0; margin: auto; max-width: 1000px }
+header { position: sticky; top: 0; background: var(--bg); padding: 12px 20px 0; z-index: 5 }
+button, .toolbar, .bar, .meta, .tools, .info, .settings, .error { display: flex; align-items: center; gap: 6px }
+.space { flex: 1 }
+svg { flex: none }
+button {
+  color: inherit; border: 0; background: transparent; font: inherit; min-height: 27px; padding: 4px 6px;
+  white-space: nowrap; cursor: pointer; border-radius: 4px; justify-content: center;
+}
+button:hover, button.selected { background: var(--vscode-toolbar-hoverBackground) }
+button:focus-visible, input:focus { outline: 1px solid var(--focus); outline-offset: 1px }
+button:disabled { opacity: .45; cursor: default }
+button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); padding-inline: 11px }
+button.primary:hover { background: var(--vscode-button-hoverBackground) }
+button.stop, button.delete:hover, .error { color: var(--vscode-errorForeground) }
+.toolbar { gap: 4px }
+.toolbar > svg, .root, .meta, .index, .lang, .bar > svg, .badge, .tools, .hint { color: var(--muted) }
+.root, .filename { min-width: 0 }
+.root { padding-left: 0 }
+.root span, .filename, .count, .info { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.filename { font-weight: 600 }
+.meta { font-size: 12px; padding: 7px 0; min-height: 41px; border-bottom: 1px solid var(--rule) }
+.meta button { font-size: 12px }
+.info { color: var(--vscode-testing-iconPassed, var(--muted)); margin-left: 6px }
+.info.busy { color: var(--accent) }
+.info.busy svg { animation: spin 1s linear infinite }
+@keyframes spin { to { transform: rotate(360deg) } }
+.error { background: var(--vscode-inputValidation-errorBackground); padding: 7px 10px; overflow-wrap: anywhere }
+.error span { flex: 1 }
+.settings { align-items: flex-end; padding: 12px 0 4px; flex-wrap: wrap }
+.settings label { flex: 1; min-width: 82px; font-size: 12px; color: var(--muted) }
+.settings label:first-child { flex: 2; min-width: 130px }
+input { display: block; color: var(--vscode-input-foreground); font: inherit; margin-top: 5px; width: 100%;
+  background: var(--vscode-input-background); border: 1px solid var(--rule); padding: 5px; border-radius: 3px }
+main, footer { padding: 0 20px }
+article { margin: 16px 0; border: 1px solid var(--rule); border-radius: 6px; scroll-margin: 110px 0 20px; position: relative }
+article:focus-within, article.working { border-color: var(--focus) }
+article:focus-within::before, article.working::before {
+  content: ""; position: absolute; top: 3px; bottom: 3px; left: -7px; width: 3px; background: var(--focus); border-radius: 1px;
+}
+.bar { padding: 7px 12px 0; font-size: 12px; gap: 8px }
+.index { font-family: var(--vscode-editor-font-family); font-size: 11px; line-height: 16px }
+.lang { font-weight: 500 }
+.play { color: var(--accent); font-weight: 500 }
+.play:hover { background: color-mix(in srgb, var(--accent) 12%, transparent) }
+.tools { gap: 1px; visibility: hidden }
+article:hover .tools, article:focus-within .tools { visibility: visible }
+.target { background: var(--soft); border-top: 1px solid var(--rule); border-radius: 0 0 5px 5px }
+.target .bar { padding-top: 10px }
+.badge { font-size: 11px }
+.badge.pending { color: var(--vscode-editorWarning-foreground) }
+.cm-editor { margin: 0; padding: 3px 14px 12px }
+.cm-editor.cm-focused { outline: none }
+.cm-editor .cm-scroller { font: var(--vscode-editor-font-size)/1.65 var(--vscode-editor-font-family); overflow: visible }
+.cm-editor .cm-line { padding: 0 }
+.cm-editor .cm-content { caret-color: var(--fg); padding: 0 }
+.cm-editor .cm-cursor { border-left-color: var(--fg) }
+.cm-editor .cm-placeholder { color: var(--vscode-input-placeholderForeground); font: inherit }
+.cm-editor .cm-selectionBackground, .cm-editor.cm-focused .cm-selectionBackground { background: var(--vscode-editor-selectionBackground) !important }
+.add { color: var(--muted); width: 100%; padding: 9px; border: 1px dashed var(--rule) }
+.hint { margin-top: 14px; text-align: center; font-size: 12px }
+footer { padding-bottom: 28vh }
+@media (max-width: 660px) {
+  header, main, footer { padding-inline: 13px }
+  .root span, .toolbar > svg, .optional span, .provider svg:last-child { display: none }
+  .root { min-width: 22px }
+  .meta button { padding-inline: 3px }
+}
+@media (max-width: 460px) {
+  .primary span, .provider span, .meta button span, .root { display: none }
+  .meta { gap: 2px }
+  .bar { gap: 5px; padding-inline: 9px }
+  .tools button { padding-inline: 4px }
+}
