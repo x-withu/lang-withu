@@ -1,0 +1,90 @@
+name: VS Code Marketplace
+run-name: ${{ github.event_name == 'push' && format('Publish {0}', github.ref_name) || 'Check release (no upload)' }}
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      verify_trust:
+        description: Check Marketplace Trusted Publishing without uploading a VSIX
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: marketplace-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: >-
+      github.repository == 'x-withu/lang-withu' &&
+      ((github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - run: npm run package -- --out lang-withu.vsix
+      - name: Check version, publisher and VSIX contents
+        run: uv run --offline --no-project python scripts/check_release.py lang-withu.vsix
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lang-withu
+          path: lang-withu.vsix
+          if-no-files-found: error
+          retention-days: 14
+
+  marketplace:
+    needs: package
+    if: github.event_name == 'push' || inputs.verify_trust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: marketplace
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # Only install the locked publishing toolchain. Never rebuild in the job with publish access.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lang-withu
+      - run: test -s lang-withu.vsix
+      - name: Verify OIDC access only
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          node --input-type=module <<'NODE'
+          import { getOIDCCredential } from '@vscode/vsce/out/oidc.js'
+          await getOIDCCredential('x-withu')
+          console.log('Marketplace authorized x-withu. No extension was uploaded.')
+          NODE
+      - name: Publish the checked VSIX
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: ./node_modules/.bin/vsce publish --oidc --packagePath lang-withu.vsix --skip-duplicate

@@ -45,21 +45,32 @@
 
 准备好 [VS Code](https://code.visualstudio.com/)、[uv](https://docs.astral.sh/uv/)、Python 3.10+ 和可编译 LaTeX 的环境。默认使用已登录的 [Codex CLI](https://developers.openai.com/codex/cli/)，也可以直接[配置自己的 API](#配置自定义-api)。
 
-从源码安装需要 Git 和 [Node.js 22+](https://nodejs.org/)。使用 WSL 时，请在 WSL 终端执行以下命令。
+在扩展面板搜索 `@id:x-withu.lang-withu`，或从 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=x-withu.lang-withu) 安装。使用 WSL 时，请在 WSL 端安装 Lang WithU 和 LaTeX Workshop。
+
+```bash
+code --install-extension James-Yu.latex-workshop
+code --install-extension x-withu.lang-withu
+```
+
+<details>
+<summary>从源码安装</summary>
+
+准备好 Git 和 [Node.js 22+](https://nodejs.org/)，然后执行以下命令。
 
 ```bash
 git clone https://github.com/x-withu/lang-withu.git
 cd lang-withu
 npm ci
 npm run package -- --out lang-withu.vsix
-code --install-extension James-Yu.latex-workshop
 code --install-extension ./lang-withu.vsix
 ```
+
+</details>
 
 <details>
 <summary>也可以把这段话复制给你的 Agent</summary>
 
-> 请从 https://github.com/x-withu/lang-withu.git 安装 Lang WithU。检查当前 VS Code 环境中的 Node.js 22+、uv、Python 3.10+、LaTeX Workshop 和 LaTeX 编译工具。按 README 打包并安装 VSIX，打开示例论文的 method.lwu，点 PDF 确认能编译整篇论文。如果 Codex CLI 已登录，沿用已有登录状态。否则提醒我在插件里配置翻译服务。
+> 请在我使用的 VS Code 环境里安装 x-withu.lang-withu 和 James-Yu.latex-workshop，检查 uv、Python 3.10+ 和 LaTeX 编译工具。用 Lang WithU 创建示例论文，点 PDF 确认能编译整篇论文。如果 Codex CLI 已登录，沿用已有登录状态。否则提醒我在插件里配置翻译服务。
 
 </details>
 
@@ -162,3 +173,15 @@ Codex 的选项来自本机 CLI，自定义 API 的选项来自服务的 `/model
 ## 本地开发
 
 安装依赖后运行 `npm test` 检查类型和单元测试，按 `F5` 打开调试窗口。运行 `npm run package` 生成 VSIX。
+
+## 发布到 Marketplace
+
+在已更新且工作区干净的 `main` 上运行以下命令，发布下一个补丁版本。发布次版本或主版本时将 `patch` 改成 `minor` 或 `major`。
+
+```bash
+tag=$(npm version patch) && git push --atomic origin main "$tag"
+```
+
+[发布工作流](https://github.com/x-withu/lang-withu/actions/workflows/release.yml) 只在新建 `vX.Y.Z` 正式标签时上传。它会运行测试，核对标签、版本、发布者和 VSIX 内容，再用 [Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing) 上传已检查的安装包。普通提交和预发布标签均跳过发布。
+
+在 Actions 页面从 `main` 手动运行该工作流可以检查打包和授权，商店版本保持不变。若标签发布因授权问题失败，修正授权后在原任务中选择 **Re-run failed jobs**。

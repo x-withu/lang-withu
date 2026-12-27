@@ -1,7 +1,7 @@
 {
   "name": "lang-withu",
   "displayName": "Lang WithU",
-  "publisher": "dwj601",
+  "publisher": "x-withu",
   "description": "在 VS Code 里逐段写中文 LaTeX，按 Ctrl+S 翻译改动，预览整篇英文论文。",
   "icon": ".github/assets/icon.png",
   "repository": {
