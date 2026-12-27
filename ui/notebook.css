@@ -41,6 +41,9 @@ button.stop, button.delete:hover, .error { color: var(--vscode-errorForeground) 
 .root { padding-left: 0 }
 .root span, .filename, .count, .info { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .filename { font-weight: 600 }
+.provider { flex: none }
+.model { max-width: 200px; min-width: 88px; gap: 4px }
+.model span { overflow: hidden; text-overflow: ellipsis }
 .meta { font-size: 12px; padding: 7px 0; min-height: 41px; border-bottom: 1px solid var(--rule) }
 .meta button { font-size: 12px }
 .info { color: var(--vscode-testing-iconPassed, var(--muted)); margin-left: 6px }
@@ -82,15 +85,20 @@ article:hover .tools, article:focus-within .tools { visibility: visible }
 .add { color: var(--muted); width: 100%; padding: 9px; border: 1px dashed var(--rule) }
 .hint { margin-top: 14px; text-align: center; font-size: 12px }
 footer { padding-bottom: 28vh }
-@media (max-width: 660px) {
+@media (max-width: 675px) {
   header, main, footer { padding-inline: 13px }
-  .root span, .toolbar > svg, .optional span, .provider svg:last-child { display: none }
+  .root span, .toolbar > svg, .optional span, .provider svg:last-child, .model svg:first-child { display: none }
+  .model { max-width: 26vw }
   .root { min-width: 22px }
   .meta button { padding-inline: 3px }
 }
-@media (max-width: 460px) {
+@media (max-width: 520px) {
   .primary span, .provider span, .meta button span, .root { display: none }
   .meta { gap: 2px }
   .bar { gap: 5px; padding-inline: 9px }
   .tools button { padding-inline: 4px }
+}
+@media (max-width: 360px) {
+  .filename, .toolbar .space { display: none }
+  .model { flex: 1; min-width: 0; max-width: none }
 }

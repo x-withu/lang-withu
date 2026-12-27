@@ -21,7 +21,7 @@
     "论文写作",
     "翻译"
   ],
-  "version": "0.1.0",
+  "version": "0.2.0",
   "engines": {
     "vscode": "^1.100.0"
   },
@@ -103,6 +103,11 @@
       {
         "command": "langWithu.configure",
         "title": "配置翻译服务",
+        "category": "Lang WithU"
+      },
+      {
+        "command": "langWithu.selectModel",
+        "title": "选择翻译模型",
         "category": "Lang WithU"
       },
       {

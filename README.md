@@ -23,15 +23,19 @@
   </a>
 </p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/x-withu/lang-withu/main/.github/assets/writing-dark.png"/>
-  <img src="./.github/assets/writing.png" alt="左侧在单元格里对照编辑中文原文和英文译文，右侧预览包含引言、方法和公式的完整 PDF" width="100%"/>
-</picture>
+<p align="center">
+  ① 选模型　→　② 上栏写中文　→　③ 按 <kbd>Ctrl</kbd> + <kbd>S</kbd>　→　④ 下栏改译文，右侧看 PDF
+</p>
+
+![VS Code 实拍。左侧第三格的中文和公式已翻译成英文，右侧 PDF 同步显示方法章节](./.github/assets/writing-dark.png)
+
+按一次 `Ctrl+S` 处理本章所有改动。只想翻译一段，点击那一格右上角的「翻译」或按 `Ctrl+Enter`。[查看浅色界面](./.github/assets/writing.png) · [选择翻译模型](#选择翻译模型)
 
 ## 软件特性
 
 - **逐段翻译**　像写 Jupyter Notebook 一样，每格写一段。原文在上，译文在下，两栏都能直接编辑。
 - **只翻译改动**　修改一段，保存时只翻译这一段。其他段落中手动润色过的英文会保留。
+- **选择翻译模型**　使用本机 Codex 或自定义 API，在工具栏直接搜索和切换模型。
 - **保留 LaTeX 结构**　自动检查常见公式、命令、引用和标签。发现差异时保留原译文，提示你检查对应单元格。
 - **多文件写作**　每章生成独立的 `.tex` 文件。LaTeX Workshop 沿用工程的编译配置，在右侧更新整篇论文的 PDF。
 
@@ -68,7 +72,11 @@ code --install-extension ./lang-withu.vsix
 \[F = \{c \in C \mid \forall r \in R,\; r(c) = 1\}.\]
 ```
 
-下栏会出现英文译文。试着把第一句改成 `Candidates meeting all requirements form the feasible set $F$.`，再次保存。右侧 PDF 会采用你修改的英文，公式保持原样。
+| 保存前，在上栏输入中文和公式 | 按 `Ctrl+S` 后，在下栏校对译文 |
+| :---: | :---: |
+| ![原文已填写，状态为待翻译](./.github/assets/cell-before.png) | ![状态变为已翻译，下栏保留了原公式](./.github/assets/cell-after.png) |
+
+试着把下栏第一句改成 `Candidates meeting all requirements form the feasible set $F$.`，再次保存。右侧 PDF 会采用你修改的英文，公式保持原样。
 
 | 操作 | 效果 |
 | --- | --- |
@@ -101,12 +109,26 @@ paper/
 
 ## 翻译设置
 
-点击顶部的 **Codex** 或 **API** 切换翻译服务。点击 **提示词** 补充研究方向、术语对照或写作要求。
+### 选择翻译模型
+
+1. 点击顶部的 **Codex** 或 **API** 选择翻译服务。首次连接自定义 API 时，填写服务地址和密钥，免密服务可留空。
+2. 点击服务名右边的 **默认模型** 或当前模型名，搜索并选择模型。也可以从命令面板执行 `Lang WithU: 选择翻译模型`。
+
+![工具栏中紧邻 Codex 的模型选择按钮](./.github/assets/model-toolbar.png)
+
+![在模型列表中搜索，查看当前选择，或手动输入模型 ID](./.github/assets/model-search.png)
+
+Codex 的选项来自本机 CLI，自定义 API 的选项来自服务的 `/models` 接口。列表不可用时，选择「手动输入模型 ID」。两种服务分别记住上次的选择。
+
+**切换模型会保留已有译文。** 同一次保存使用同一个模型。想用新模型重译某一段，点击该格的「翻译」。
+
+### 其他设置
 
 | 设置 | 用法 |
 | --- | --- |
 | Codex CLI | 默认使用本机已登录的 Codex。可通过 `langWithu.codex.path` 和 `langWithu.codex.model` 指定程序路径和模型 |
-| 自定义 API | 选择兼容 OpenAI Chat Completions 的服务，填写地址、模型和密钥。支持免密的本地服务 |
+| 自定义 API | 支持 OpenAI Chat Completions。可填写基础地址或完整的 `/chat/completions` 地址。通过 `Lang WithU: 设置 API 密钥` 更新密钥 |
+| 提示词 | 点击「提示词」补充研究方向、术语对照或写作要求 |
 | 语言 | 默认为中文到学术英语。在章节设置里修改当前章的语言。新章节的默认值由 `langWithu.sourceLanguage` 和 `langWithu.targetLanguage` 控制 |
 | 自动编译 | `langWithu.autoPreview` 默认开启。关闭后可点击「PDF」手动编译 |
 

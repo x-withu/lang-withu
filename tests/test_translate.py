@@ -5,7 +5,7 @@ import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
-from backend.translate import translate
+from backend.translate import list_models, translate
 
 _REQUEST = {
     "provider": "api",
@@ -19,6 +19,48 @@ _REQUEST = {
     "timeout": 45,
 }
 _TARGET = r"\section{Method} Let $n$ denote the count.\cite{paper}"
+
+
+class TestModelSelection(unittest.TestCase):
+    @patch("subprocess.run")
+    def test_codex_only_lists_visible_models_in_provider_order(self, run):
+        catalog = {"models": [
+            {"slug": "first", "visibility": "list"},
+            {"slug": "internal", "visibility": "hide"},
+            {"slug": "last", "visibility": "list"},
+            {"slug": "first", "visibility": "list"},
+        ]}
+        run.return_value = subprocess.CompletedProcess([], 0, json.dumps(catalog))
+        ids = list_models({**_REQUEST, "provider": "codex", "codexPath": "/tools/codex"})
+        self.assertEqual(ids, ["first", "last"])
+        self.assertEqual(run.call_args.args[0], ["/tools/codex", "debug", "models"])
+        self.assertNotIn("input", run.call_args.kwargs)
+
+    @patch("subprocess.run")
+    def test_unavailable_codex_list(self, run):
+        run.return_value = subprocess.CompletedProcess([], 1)
+        with self.assertRaisesRegex(ValueError, "Codex"):
+            list_models({**_REQUEST, "provider": "codex", "codexPath": "codex"})
+
+    @patch("urllib.request.urlopen")
+    def test_api_models_use_only_get_and_the_matching_service_key(self, request):
+        data = {"data": [{"id": "provider/model"}, {}, {"id": "m2"}, {"id": "m2"}]}
+        request.return_value.__enter__.return_value.read.return_value = json.dumps(data)
+        for base in ["https://example.org/v1/", "https://example.org/v1/chat/completions"]:
+            with self.subTest(base=base):
+                ids = list_models({**_REQUEST, "baseUrl": base})
+                self.assertEqual(ids, ["provider/model", "m2"])
+                sent = request.call_args.args[0]
+                self.assertEqual(sent.get_method(), "GET")
+                self.assertEqual(sent.full_url, "https://example.org/v1/models")
+                self.assertIsNone(sent.data)
+                self.assertEqual(sent.get_header("Authorization"), "Bearer example-test-value")
+                self.assertNotIn("Authorization", sent.headers)
+
+    @patch("urllib.request.urlopen")
+    def test_empty_list_allows_manual_entry(self, request):
+        request.return_value.__enter__.return_value.read.return_value = '{"data":[]}'
+        self.assertEqual(list_models(_REQUEST), [])
 
 
 class TestCompletions(unittest.TestCase):
@@ -89,6 +131,7 @@ class TestCodex(unittest.TestCase):
     def test_isolated_codex_stdin(self, run):
         def answer(args, **kwargs):
             self.assertIn("--ephemeral", args)
+            self.assertEqual(args[args.index("--model") + 1], "test-model")
             self.assertEqual(args[args.index("--sandbox") + 1], "read-only")
             self.assertIn(_REQUEST["source"], kwargs["input"])
             self.assertNotIn(_REQUEST["apiKey"], str(args) + kwargs["input"])

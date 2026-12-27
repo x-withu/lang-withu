@@ -6,7 +6,7 @@ import { stex } from "@codemirror/legacy-modes/mode/stex"
 import { tags } from "@lezer/highlight"
 import {
   createElement, type IconNode, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert,
-  CornerDownRight, FilePlus2, FileText, Languages, LoaderCircle, PanelsTopLeft, Play, Plus,
+  CornerDownRight, Cpu, FilePlus2, FileText, Languages, LoaderCircle, PanelsTopLeft, Play, Plus,
   Save, Settings2, Square, Trash2, X
 } from "lucide"
 import type { Book, Cell, Change } from "../src/book"
@@ -18,7 +18,7 @@ declare function acquireVsCodeApi(): {
   getState(): { cell: string, field: "source" | "target" } | undefined
 }
 
-type State = { type: "state", book: Book, name: string, provider: string, pending: string[], ack: number }
+type State = { type: "state", book: Book, name: string, provider: string, model: string, pending: string[], ack: number }
 type Status = { type: "status", text: string, id?: string, busy?: boolean, error?: boolean }
 const api = acquireVsCodeApi()
 const post = (type: string, fields = {}) => api.postMessage({ type, ...fields })
@@ -58,12 +58,14 @@ const root = button(FileText, "打开主文件", () => post("tex"), "main.tex", 
 const file = element("strong", "filename")
 const service = button(Languages, "配置翻译服务", () => post("provider"), "Codex", "provider")
 service.append(icon(ChevronDown))
+const model = button(Cpu, "选择翻译模型", () => post("model"), "默认模型", "model")
+model.append(icon(ChevronDown))
 const gear = button(Settings2, "章节设置", () => toggleSettings())
 const preview = button(PanelsTopLeft, "编译并在右侧预览 PDF", () => post("preview"), "PDF", "optional")
 const save = button(Save, "翻译改动并保存 (Ctrl+S)", () => post("save"), "翻译并保存", "primary")
 const cancel = button(Square, "停止翻译", () => post("cancel"), "停止", "stop")
 cancel.hidden = true
-toolbar.append(root, icon(ChevronRight), file, element("div", "space"), service, gear, preview, save, cancel)
+toolbar.append(root, icon(ChevronRight), file, element("div", "space"), service, model, gear, preview, save, cancel)
 const settings = element("form", "settings")
 settings.hidden = true
 function setting(label: string) {
@@ -280,6 +282,8 @@ window.addEventListener("message", ({ data }: MessageEvent<State | Status>) => {
   root.title = "打开 " + data.book.root
   file.textContent = data.name + ".tex"
   service.querySelector("span")!.textContent = data.provider === "codex" ? "Codex" : "API"
+  model.querySelector("span")!.textContent = data.model || "默认模型"
+  model.title = "选择翻译模型 · " + (data.model || "Codex 默认模型")
   count.textContent = data.book.cells.length + " 个单元格" + (data.pending.length ? "　" + data.pending.length + " 格待翻译" : "")
   renderCells()
   if (initial) {

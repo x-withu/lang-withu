@@ -2,13 +2,13 @@ import * as vscode from "vscode"
 import { randomBytes } from "node:crypto"
 import { type Change, type Book, accept, change, decode, encode, pending } from "./book"
 import { newProject, newChapter, openNotebook, editorId, exportTex, resolveRoot, findRoot } from "./project"
-import { translate, configure, setKey } from "./provider"
+import { createTranslator, configure, selectModel, setKey } from "./provider"
 import { build, showPdf } from "./workshop"
 import path from "node:path"
 
 type Action = { type: "run" | "save" | "preview", id?: string }
 type Message = Action | { type: "change", action: Change, seq: number }
-  | { type: "ready" | "cancel" | "provider" | "tex" | "prompt" | "undo" | "redo" | "newChapter" }
+  | { type: "ready" | "cancel" | "provider" | "model" | "tex" | "prompt" | "undo" | "redo" | "newChapter" }
 
 const sessions = new Set<Session>()
 const active = () => [...sessions].find(session => session.panel.active)
@@ -26,6 +26,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   register("openNotebook", openNotebook)
   register("setApiKey", () => setKey(ctx))
   register("configure", () => configure(ctx))
+  register("selectModel", () => selectModel(ctx))
   register("save", () => active()?.start({ type: "save" }))
   register("preview", () => active()?.start({ type: "preview" }))
 
@@ -134,9 +135,10 @@ class Session {
   private sync() {
     try {
       const b = decode(this.doc.getText())
-      const provider = vscode.workspace.getConfiguration("langWithu", this.doc.uri).get("provider")
+      const config = vscode.workspace.getConfiguration("langWithu", this.doc.uri)
+      const provider = config.get<string>("provider")!
       this.post({
-        type: "state", book: b, ack: this.ack, provider,
+        type: "state", book: b, ack: this.ack, provider, model: config.get(provider + ".model") || "",
         name: path.basename(this.doc.fileName, ".lwu"),
         pending: b.cells.filter(c => pending(b, c)).map(c => c.id)
       })
@@ -156,6 +158,7 @@ class Session {
       }
       case "change": await this.write(b => change(b, m.action), m.seq); break
       case "provider": await configure(this.ctx); break
+      case "model": await selectModel(this.ctx); break
       case "prompt": await vscode.commands.executeCommand("workbench.action.openSettings", "langWithu.prompt"); break
       case "newChapter": await newChapter(vscode.Uri.file(path.dirname(this.doc.fileName))); break
       case "tex": await vscode.window.showTextDocument(resolveRoot(this.doc.uri, decode(this.doc.getText())), { preview: false }); break
@@ -209,12 +212,13 @@ class Session {
       const book = await this.saveSource()
       const work = book.cells.filter(c => action.type === "run" ? c.id === action.id :
         action.type === "save" && pending(book, c))
+      const translate = createTranslator(this.ctx, this.doc.uri, book, controller.signal)
       for (const cell of work) {
         if (controller.signal.aborted) break
         const number = book.cells.indexOf(cell) + 1
         this.post({ type: "status", text: "正在翻译第 " + number + " 格", busy: true, id: cell.id })
         try {
-          const result = await translate(this.ctx, this.doc.uri, book, cell.source, controller.signal)
+          const result = await translate(cell.source)
           if (controller.signal.aborted) break
           await this.write(current => {
             if (!accept(current, book, cell, result)) errors.push("第 " + number + " 格已修改，请再次保存。")
