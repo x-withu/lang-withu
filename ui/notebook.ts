@@ -1,7 +1,7 @@
 import { diagnosticCount, setDiagnostics } from "@codemirror/lint"
 import { activateHover, closeHoverTooltips, EditorView, keymap, placeholder, drawSelection } from "@codemirror/view"
 import { Annotation, Transaction } from "@codemirror/state"
-import { defaultKeymap, history, undo, redo, indentWithTab } from "@codemirror/commands"
+import { defaultKeymap, history, undo, redo, indentWithTab, selectAll } from "@codemirror/commands"
 import { bracketMatching, StreamLanguage, syntaxHighlighting, HighlightStyle } from "@codemirror/language"
 import { stex } from "@codemirror/legacy-modes/mode/stex"
 import { tags } from "@lezer/highlight"
@@ -12,6 +12,7 @@ import {
 } from "lucide"
 import type { Book, Cell, Change } from "../src/book"
 import type { Issue } from "../src/lint"
+import { notebookCompletion, type CommandReply } from "./completion"
 import "./notebook.css"
 
 declare function acquireVsCodeApi(): {
@@ -27,6 +28,7 @@ type State = {
 type Status = { type: "status", text: string, id?: string, busy?: boolean, error?: boolean }
 const api = acquireVsCodeApi()
 const post = (type: string, fields = {}) => api.postMessage({ type, ...fields })
+const completion = notebookCompletion(request => post("commands", { request }))
 const icon = (node: IconNode) => createElement(node, { "aria-hidden": "true", width: 15, height: 15, "stroke-width": 1.8 })
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") {
@@ -174,7 +176,10 @@ function editor(container: HTMLElement, cell: Cell, field: "source" | "target") 
     parent: container, doc: cell[field],
     extensions: [
       language, syntaxHighlighting(highlight), EditorView.lineWrapping, history(), drawSelection(), bracketMatching(),
-      keymap.of([...defaultKeymap, indentWithTab]),
+      completion.extension,
+      // VS Code otherwise sends a second, asynchronous selectAll that can
+      // select the newly typed backslash and dismiss the completion list.
+      keymap.of([{ key: "Mod-a", run: selectAll, stopPropagation: true }, ...defaultKeymap, indentWithTab]),
       EditorView.contentAttributes.of({ "aria-label": field === "source" ? "原文" : "译文", spellcheck: "false" }),
       placeholder(field === "source" ? "输入原文或 LaTeX…" : "译文将在这里显示，也可直接编辑"),
       EditorView.domEventHandlers({
@@ -333,7 +338,11 @@ function showIssues(issues: Issue[], warning?: string) {
   problems.setAttribute("aria-label", locations.length + " 个问题 · " + problems.title)
 }
 
-window.addEventListener("message", ({ data }: MessageEvent<State | Status | Lint>) => {
+window.addEventListener("message", ({ data }: MessageEvent<State | Status | Lint | CommandReply>) => {
+  if (data.type === "commands") {
+    completion.receive(data)
+    return
+  }
   if (data.type === "lint") {
     if (state?.revision === data.revision && state.ack === seq) showIssues(data.issues, data.warning)
     return
@@ -344,6 +353,7 @@ window.addEventListener("message", ({ data }: MessageEvent<State | Status | Lint
   }
   if (data.type !== "state" || data.ack < seq) return
   const initial = !state
+  if (state && data.book.root !== state.book.root) completion.reset()
   state = data
   selected = undefined
   locations = []

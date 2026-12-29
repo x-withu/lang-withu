@@ -1,8 +1,27 @@
 import * as vscode from "vscode"
 import path from "node:path"
 import { exists } from "./tex"
+import { commandList } from "./completion"
 
 const viewer = "latex-workshop-pdf-hook"
+
+export async function latexCommands(root: vscode.Uri, extension: vscode.Uri) {
+  const workshop = vscode.extensions.getExtension("James-Yu.latex-workshop")
+  if (!workshop) return []
+  await workshop.activate()
+  // Workshop only registers for file documents. The position just after an
+  // existing backslash requests the full command list without editing the file.
+  let doc = await vscode.workspace.openTextDocument(root).then(d => d, () => undefined)
+  let offset = doc?.getText().search(/(?<!\\)\\[a-zA-Z]/) ?? -1
+  if (!doc || offset < 0) {
+    // A brand-new paper may still be empty or have no exported TeX.
+    doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(extension, "examples/paper/main.tex"))
+    offset = doc.getText().indexOf("\\")
+  }
+  const result = await vscode.commands.executeCommand<vscode.CompletionList>(
+    "vscode.executeCompletionItemProvider", doc.uri, doc.positionAt(offset + 1), "\\")
+  return commandList(result?.items ?? [])
+}
 
 function pdfUri(root: vscode.Uri) {
   const config = vscode.workspace.getConfiguration("latex-workshop", root)

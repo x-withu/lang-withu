@@ -2,6 +2,7 @@
 !dist/*.js
 !dist/*.css
 !backend/*.py
+!examples/paper/main.tex
 !.github/assets/icon.png
 !.github/assets/NOTICE.txt
 !package.json

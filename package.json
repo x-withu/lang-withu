@@ -21,7 +21,7 @@
     "论文写作",
     "翻译"
   ],
-  "version": "0.4.4",
+  "version": "0.4.5",
   "engines": {
     "vscode": "^1.100.0"
   },
@@ -52,6 +52,7 @@
     "package": "vsce package --no-dependencies --githubBranch main --skip-license"
   },
   "devDependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/language": "^6.13.1",
     "@codemirror/legacy-modes": "^6.5.5",

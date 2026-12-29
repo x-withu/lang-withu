@@ -107,6 +107,30 @@ footer { padding-bottom: 28vh }
 }
 .problems { color: var(--vscode-editorWarning-foreground) }
 .problems.has-error { color: var(--vscode-editorError-foreground) }
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete {
+  color: var(--vscode-editorSuggestWidget-foreground, var(--fg));
+  background: var(--vscode-editorSuggestWidget-background, var(--bg));
+  border: 1px solid var(--vscode-editorSuggestWidget-border, var(--rule));
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul {
+  min-width: min(260px, 92vw); max-width: min(470px, 92vw); max-height: min(15em, 40vh);
+  font: var(--vscode-editor-font-size)/1.4 var(--vscode-editor-font-family);
+}
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li { padding: 3px 7px; line-height: 1.4 }
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  color: var(--vscode-editorSuggestWidget-selectedForeground, var(--fg));
+  background: var(--vscode-editorSuggestWidget-selectedBackground, var(--vscode-list-activeSelectionBackground));
+}
+.cm-editor .cm-completionMatchedText {
+  color: var(--vscode-editorSuggestWidget-highlightForeground, var(--accent)); text-decoration: none; font-weight: bold
+}
+.cm-editor .cm-completionDetail { opacity: .72; font-size: .9em; font-style: normal }
+.cm-editor .cm-completionIcon-function { color: var(--vscode-symbolIcon-functionForeground); opacity: 1 }
+.cm-editor .cm-completionIcon-class { color: var(--vscode-symbolIcon-classForeground); opacity: 1 }
+.cm-editor .cm-snippetFieldPosition { border-color: var(--vscode-editor-snippetTabstopHighlightBorder, var(--accent)) }
 .cm-editor .cm-tooltip-lint {
   background: var(--vscode-editorHoverWidget-background);
   color: var(--vscode-editorHoverWidget-foreground);

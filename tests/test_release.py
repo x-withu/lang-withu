@@ -61,6 +61,7 @@ class TestRelease(unittest.TestCase):
         (self.root / "package-lock.json").write_text(json.dumps(lock))
         with ZipFile(self.vsix, "w") as archive:
             archive.writestr("extension/package.json", json.dumps(package))
+            archive.writestr("extension/examples/paper/main.tex", "\\documentclass{article}")
             archive.writestr("extension.vsixmanifest", (
                 f'<PackageManifest><Metadata><Identity Publisher="{publisher}" '
                 f'Id="lang-withu" Version="{xml_version}" /></Metadata></PackageManifest>'

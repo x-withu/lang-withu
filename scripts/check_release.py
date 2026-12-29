@@ -21,6 +21,7 @@ _REQUIRED = {
     "extension/dist/api.js",
     "extension/dist/api.css",
     "extension/backend/translate.py",
+    "extension/examples/paper/main.tex",
 }
 
 

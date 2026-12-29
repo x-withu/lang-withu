@@ -4,11 +4,12 @@ import { renderWebview } from "./webview"
 import { type Change, type Book, accept, change, decode, encode, pending } from "./book"
 import { newProject, newChapter, openNotebook, editorId, exportTex, resolveRoot, findRoot, texPath } from "./project"
 import { createTranslator, configure, configureApi, selectModel, setKey } from "./provider"
-import { build, showPdf } from "./workshop"
+import { build, latexCommands, showPdf } from "./workshop"
 import path from "node:path"
 
 type Action = { type: "run" | "save" | "preview", id?: string }
 type Message = Action | { type: "change", action: Change, seq: number }
+  | { type: "commands", request: number }
   | { type: "ready" | "cancel" | "provider" | "model" | "effort" | "tex" | "prompt" | "undo" | "redo" | "newChapter" }
 
 const sessions = new Set<Session>()
@@ -157,6 +158,8 @@ class Session {
       case "ready": {
         this.ack = 0
         this.sync()
+        // Let Workshop index the project while the first cell is being edited.
+        void vscode.extensions.getExtension("James-Yu.latex-workshop")?.activate().then(undefined, () => {})
         if (vscode.workspace.getConfiguration("langWithu", this.doc.uri).get("autoPreview")) {
           const root = resolveRoot(this.doc.uri, decode(this.doc.getText()))
           await showPdf(root, this.panel)
@@ -164,6 +167,12 @@ class Session {
         break
       }
       case "change": await this.write(b => change(b, m.action), m.seq); break
+      case "commands": {
+        const root = resolveRoot(this.doc.uri, decode(this.doc.getText()))
+        const commands = await latexCommands(root, this.ctx.extensionUri).catch(() => [])
+        this.post({ type: "commands", request: m.request, commands })
+        break
+      }
       case "provider": await configure(this.ctx); break
       case "model": await selectModel(this.ctx); break
       case "effort": {
