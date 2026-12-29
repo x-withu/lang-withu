@@ -3,7 +3,8 @@ import path from "node:path"
 import { readFile } from "node:fs/promises"
 import type { Book } from "./book"
 import { chapter, check, texIssues, type Field, type Issue, type TexSnapshot } from "./lint"
-import { exists, texPath } from "./project"
+import { texPath } from "./project"
+import { exists } from "./tex"
 
 type Column = {
   timer?: NodeJS.Timeout

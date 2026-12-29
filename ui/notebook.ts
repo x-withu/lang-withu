@@ -21,7 +21,7 @@ declare function acquireVsCodeApi(): {
 }
 
 type State = {
-  type: "state", revision: number, book: Book, name: string, provider: string, protocol: "chat" | "responses" | "messages",
+  type: "state", revision: number, book: Book, name: string, isRoot: boolean, provider: string, protocol: "chat" | "responses" | "messages",
   model: string, effort: string, pending: string[], ack: number
 }
 type Status = { type: "status", text: string, id?: string, busy?: boolean, error?: boolean }
@@ -66,7 +66,7 @@ service.append(icon(ChevronDown))
 const model = button(Cpu, "选择翻译模型", () => post("model"), "默认模型", "model")
 model.append(icon(ChevronDown))
 const effort = button(Brain, "选择思考强度", () => post("effort"), "默认", "optional")
-const gear = button(Settings2, "章节设置", () => toggleSettings())
+const gear = button(Settings2, "写作本设置", () => toggleSettings())
 const preview = button(PanelsTopLeft, "编译并在右侧预览 PDF", () => post("preview"), "PDF", "optional")
 const save = button(Save, "翻译改动并保存 (Ctrl+S)", () => post("save"), "翻译并保存", "primary")
 const cancel = button(Square, "停止翻译", () => post("cancel"), "停止", "stop")
@@ -85,7 +85,7 @@ function setting(label: string) {
 const rootInput = setting("主文件相对路径")
 const sourceInput = setting("原文语言")
 const targetInput = setting("译文语言")
-const apply = button(Check, "应用章节设置", () => {}, "应用", "primary")
+const apply = button(Check, "应用写作本设置", () => {}, "应用", "primary")
 apply.type = "submit"
 settings.append(apply, button(X, "关闭设置", () => toggleSettings()))
 settings.addEventListener("submit", e => {
@@ -349,6 +349,7 @@ window.addEventListener("message", ({ data }: MessageEvent<State | Status | Lint
   locations = []
   root.querySelector("span")!.textContent = data.book.root.split(/[\\/]/).at(-1)!
   root.title = "打开 " + data.book.root
+  toolbar.classList.toggle("editing-root", data.isRoot)
   file.textContent = data.name + ".tex"
   const protocol = { chat: "Chat", responses: "Responses", messages: "Messages" }[data.protocol]
   const serviceLabel = data.provider === "codex" ? "Codex" : protocol

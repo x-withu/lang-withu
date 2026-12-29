@@ -2,7 +2,7 @@ import * as vscode from "vscode"
 import { NotebookLint } from "./notebookLint"
 import { renderWebview } from "./webview"
 import { type Change, type Book, accept, change, decode, encode, pending } from "./book"
-import { newProject, newChapter, openNotebook, editorId, exportTex, resolveRoot, findRoot } from "./project"
+import { newProject, newChapter, openNotebook, editorId, exportTex, resolveRoot, findRoot, texPath } from "./project"
 import { createTranslator, configure, configureApi, selectModel, setKey } from "./provider"
 import { build, showPdf } from "./workshop"
 import path from "node:path"
@@ -145,6 +145,7 @@ class Session {
         type: "state", revision, book: b, ack: this.ack, provider, protocol: config.get("api.protocol"),
         model: config.get(provider + ".model") || "", effort: config.get(provider + ".reasoningEffort"),
         name: path.basename(this.doc.fileName, ".lwu"),
+        isRoot: resolveRoot(this.doc.uri, b).fsPath === texPath(this.doc.uri),
         pending: b.cells.filter(c => pending(b, c)).map(c => c.id)
       })
       this.lint.schedule(b, (issues, warning) => this.post({ type: "lint", revision, issues, warning }), resetLint)

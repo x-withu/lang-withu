@@ -3,31 +3,18 @@ import { randomUUID } from "node:crypto"
 import path from "node:path"
 import * as vscode from "vscode"
 import { type Book, blank, digest, encode, newBook, render, setTarget } from "./book"
+import { exists, findMain, importTex } from "./tex"
 
 export const editorId = "langWithu.notebook"
 export const texPath = (uri: vscode.Uri) => uri.fsPath.replace(/\.lwu$/i, ".tex")
 const slash = (s: string) => s.split(path.sep).join("/")
 
-export async function exists(file: string) {
-  try { await stat(file); return true }
-  catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return false; throw e }
-}
-
 export function resolveRoot(uri: vscode.Uri, book: Book) {
-  const file = path.resolve(path.dirname(uri.fsPath), book.root)
-  if (file === texPath(uri)) throw new Error("章节文件与主文件同名。请在章节设置里指定独立的主文件。")
-  return vscode.Uri.file(file)
+  return vscode.Uri.file(path.resolve(path.dirname(uri.fsPath), book.root))
 }
 
-export async function findRoot(notebook: vscode.Uri) {
-  let dir = path.dirname(notebook.fsPath)
-  const workspace = vscode.workspace.getWorkspaceFolder(notebook)?.uri.fsPath
-  while (true) {
-    const root = path.join(dir, "main.tex")
-    if (root !== texPath(notebook) && await exists(root)) return root
-    if (dir === workspace || dir === path.dirname(dir)) break
-    dir = path.dirname(dir)
-  }
+export function findRoot(notebook: vscode.Uri) {
+  return findMain(path.dirname(notebook.fsPath), vscode.workspace.getWorkspaceFolder(notebook)?.uri.fsPath)
 }
 
 function chapter(uri: vscode.Uri, root: string) {
@@ -95,7 +82,7 @@ export async function newChapter(dir?: vscode.Uri) {
   const uri = location.fsPath.endsWith(".lwu") ? location : vscode.Uri.file(location.fsPath + ".lwu")
   const root = await chooseRoot(uri)
   if (!root) return
-  if (root === texPath(uri)) throw new Error("请为章节另取一个文件名，主文件需单独保留。")
+  if (root === texPath(uri)) throw new Error("该主文件已存在，请右击它，选择“打开对应的写作本”。")
   await createChapter(uri, chapter(uri, root))
   const input = "\\input{" + slash(path.relative(path.dirname(root), texPath(uri))).slice(0, -4) + "}"
   const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(root))
@@ -104,8 +91,11 @@ export async function newChapter(dir?: vscode.Uri) {
   if (!text.includes(input) && !text.includes(input.slice(0, -1) + ".tex}")) {
     const add = "插入主文件"
     const copy = "复制命令"
+    const notebook = root.slice(0, -4) + ".lwu"
+    const managed = await exists(notebook)
+    const message = managed ? "请在 " + path.basename(notebook) + " 中添加  " + input : "新章节引用  " + input
     const choice = await vscode.window.showInformationMessage(
-      "新章节引用  " + input, { modal: true }, ...((index >= 0 && !doc.isDirty) ? [add, copy] : [copy]))
+      message, { modal: true }, ...(!managed && index >= 0 && !doc.isDirty ? [add, copy] : [copy]))
     if (choice === add && doc.getText() === text && !doc.isDirty) {
       const edit = new vscode.WorkspaceEdit()
       edit.insert(doc.uri, doc.positionAt(index), input + "\n")
@@ -120,17 +110,9 @@ export async function openNotebook(file?: vscode.Uri) {
   if (!tex || !/\.tex$/i.test(tex.fsPath)) return
   const uri = vscode.Uri.file(tex.fsPath.slice(0, -4) + ".lwu")
   if (!await exists(uri.fsPath)) {
-    const root = await chooseRoot(uri)
-    if (!root || root === tex.fsPath) throw new Error("请选择由主文件引用的章节 TeX。")
-    const original = await readFile(tex.fsPath, "utf8")
-    const book = chapter(uri, root)
-    // Keep the original chapter unchanged until the first edit.
-    book.cells = original.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n\n").map(text => {
-      const c = { ...blank(), source: text }
-      setTarget(book, c, text, true)
-      return c
-    })
-    book.exported = digest(original)
+    const config = vscode.workspace.getConfiguration("langWithu", uri)
+    const book = await importTex(tex.fsPath, vscode.workspace.getWorkspaceFolder(tex)?.uri.fsPath,
+      config.get("sourceLanguage"), config.get("targetLanguage"))
     await writeFile(uri.fsPath, encode(book), { flag: "wx" })
   }
   await vscode.commands.executeCommand("vscode.openWith", uri, editorId, { preview: false })
@@ -138,7 +120,6 @@ export async function openNotebook(file?: vscode.Uri) {
 
 // Only replace a file whose last exported contents we can identify.
 export async function exportTex(uri: vscode.Uri, book: Book) {
-  resolveRoot(uri, book)
   const file = texPath(uri)
   if (vscode.workspace.textDocuments.some(d => d.fileName === file && d.isDirty)) {
     throw new Error("对应的 .tex 有未保存修改，请先处理该文件。")

@@ -1,6 +1,6 @@
 import * as vscode from "vscode"
 import path from "node:path"
-import { exists } from "./project"
+import { exists } from "./tex"
 
 const viewer = "latex-workshop-pdf-hook"
 
@@ -39,7 +39,7 @@ export function build(root: vscode.Uri, panel: vscode.WebviewPanel) {
 }
 
 async function compile(root: vscode.Uri, panel: vscode.WebviewPanel) {
-  if (!await exists(root.fsPath)) throw new Error("找不到主文件 " + root.fsPath + "，请在章节设置里修改。")
+  if (!await exists(root.fsPath)) throw new Error("找不到主文件 " + root.fsPath + "，请在写作本设置里修改。")
   const extension = vscode.extensions.getExtension("James-Yu.latex-workshop")
   if (!extension) throw new Error("请在当前环境安装 LaTeX Workshop。")
   await extension.activate()

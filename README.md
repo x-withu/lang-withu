@@ -7,14 +7,18 @@
 ## 快速开始
 
 1. 准备 VS Code 1.100+、[uv](https://docs.astral.sh/uv/)、Python 3.10+ 和 LaTeX 编译环境。安装 [Lang WithU](https://marketplace.visualstudio.com/items?itemName=x-withu.lang-withu) 和 [LaTeX Workshop](https://marketplace.visualstudio.com/items?itemName=James-Yu.latex-workshop)。使用 WSL 时装在 WSL 端。
-2. 在命令面板执行 **Lang WithU: 新建论文工程**，或右击已有章节的 `.tex`，选择 **打开对应的写作本**。
+2. 在命令面板执行 **Lang WithU: 新建论文工程**，或右击任意 `.tex` 文件，选择 **打开对应的写作本**。
 3. 默认使用已登录的 Codex CLI。使用自定义 API 时，点击工具栏的 **Codex → 配置自定义 API**，选择协议，填写地址和密钥，再选择模型。
 
 ## 写作
 
+首次打开 `main.tex` 会在同一目录创建 `main.lwu`，保留原有内容和 `\input` 引用。之后右击同一文件会打开已有的写作本。
+
+导入时优先读取 `% !TeX root = ../paper.tex` 指定的主文件。`main.tex` 和独立文档默认编译自身。章节沿目录向上查找最近的 `main.tex`，找不到时使用自身。可在 **写作本设置** 中修改主文件相对路径。
+
 | 操作 | 效果 |
 | --- | --- |
-| `Ctrl+S` | 翻译本章待译段落，导出同名 `.tex` 并更新 PDF |
+| `Ctrl+S` | 翻译当前写作本的待译段落，导出同名 `.tex` 并更新 PDF |
 | `Ctrl+Enter` | 重译当前段，覆盖该段手改译文 |
 | 修改下栏 | 保留手改译文，直到修改原文、切换语言或主动重译 |
 | 点击 **PDF** | 直接用现有译文编译主文件 |
@@ -23,7 +27,7 @@ macOS 使用 `Cmd`。自动保存只写入 `.lwu`。建议将 `.lwu` 和 `.tex` 
 
 ## TeX 检查
 
-在运行扩展的环境中安装 ChkTeX。原文和译文分别按整章检查，支持跨单元格的公式和环境。悬停波浪线查看原因，点击顶部问题数或按 `F8` 跳到下一处，`Shift+F8` 返回上一处。
+在运行扩展的环境中安装 ChkTeX。打开写作本或停止输入后（默认 500 毫秒）自动检查，无需保存。原文和译文按当前文件分别检查，支持跨单元格的公式和环境。试着输入 `See \ref{fig:demo}.`，悬停空格处的波浪线查看提示。点击顶部问题数或按 `F8` 跳到下一处，`Shift+F8` 返回上一处。
 
 实时检查沿用 LaTeX Workshop 的 ChkTeX 路径、参数、检查延迟和项目 `.chktexrc`。若 `chktex` 未加入 `PATH`，可设置 `latex-workshop.linting.chktex.exec.path`。通过 `langWithu.lint.enabled` 开关写作本检查。
 

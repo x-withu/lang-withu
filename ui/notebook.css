@@ -41,6 +41,9 @@ button.stop, button.delete:hover, .error { color: var(--vscode-errorForeground) 
 .root { padding-left: 0 }
 .root span, .filename, .count, .info { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .filename { font-weight: 600 }
+.editing-root > svg, .editing-root .filename { display: none }
+.editing-root .root { display: flex; color: var(--fg); font-weight: 600 }
+.editing-root .root span { display: block }
 .provider { flex: none }
 .model { max-width: 200px; min-width: 88px; gap: 4px }
 .model span { overflow: hidden; text-overflow: ellipsis }
