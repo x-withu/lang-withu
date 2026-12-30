@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { CompletionContext, nextSnippetField } from "@codemirror/autocomplete"
-import { EditorState, type Transaction } from "@codemirror/state"
+import { EditorState, type Transaction, type TransactionSpec } from "@codemirror/state"
 import type { EditorView } from "@codemirror/view"
 import type { SnippetString } from "vscode"
 import { commandList } from "../src/completion"
@@ -18,7 +18,8 @@ const commands = commandList([
   { label: "ordinaryWord" }
 ])
 const options = completionOptions(commands)
-const complete = texSource(async () => options)
+const complete = texSource(async () => options, async kind =>
+  kind === "ref" ? ["fig:a-b", "sec:引言"] : ["smith24", "zhang.25"])
 
 function at(doc: string, pos = doc.length, explicit = false) {
   return new CompletionContext(EditorState.create({ doc, selection: { anchor: pos } }), pos, explicit)
@@ -34,11 +35,47 @@ test("a single backslash activates command completion on either side of Unicode 
 })
 
 test("normal typing, comments and TeX line breaks never request completions", async () => {
-  const source = texSource(async () => assert.fail("unexpected completion request"))
-  for (const text of ["text", "% \\sec", "a \\\\% \\text", "\\\\", "\\\\new", "\\frac{", "\\alpha "]) {
+  const unexpected = async () => assert.fail("unexpected completion request")
+  const source = texSource(unexpected, unexpected)
+  for (const text of ["text", "% \\sec", "a \\\\% \\text", "\\\\", "\\\\new", "\\frac{", "\\alpha ",
+    "% ~\\cite{", "\\\\ref{", "\\\\cite{", "\\label{", "\\href{", "\\cite{done}"]) {
     assert.equal(await source(at(text)), null)
   }
   assert.equal((await complete(at("\\\\\\alpha")))?.from, 2)
+})
+
+test("reference and citation arguments load different candidates with or without a tilde", async () => {
+  for (const text of ["图~\\ref{", "\\ref{", "50\\% \\eqref{", "~\\Cref{", "\\autoref*{"]) {
+    const result = await complete(at(text))
+    assert.equal(result?.from, text.length)
+    assert.deepEqual(result?.options.map(o => o.label), ["fig:a-b", "sec:引言"])
+  }
+  for (const text of ["~\\cite{", "\\cite{", "文~\\citep*[see][p. 2]{", "\\citet{"]) {
+    const result = await complete(at(text))
+    assert.equal(result?.from, text.length)
+    assert.deepEqual(result?.options.map(o => o.label), ["smith24", "zhang.25"])
+  }
+})
+
+test("accepting a key preserves previous citations, suffixes and existing closing braces", async () => {
+  for (const [before, after, expected] of [
+    ["图~\\ref{fig:", "", "图~\\ref{fig:a-b}"],
+    ["Fig.~\\ref{fig:", ", we see", "Fig.~\\ref{fig:a-b}, we see"],
+    ["~\\cite{sm", "then, see", "~\\cite{smith24}then, see"],
+    ["\\ref{f", "ig:old}.", "\\ref{fig:a-b}."],
+    ["~\\cite{", "}.", "~\\cite{smith24}."],
+    ["~\\cite{smith24, zh", "}", "~\\cite{smith24, zhang.25}"],
+    ["\\citep{sm", ",other}", "\\citep{smith24,other}"]
+  ]) {
+    const context = at(before + after, before.length, true)
+    const result = (await complete(context))!
+    const item = result.options[0]
+    if (typeof item.apply !== "function") assert.fail("missing key insertion")
+    let state = context.state
+    const editor = { state, dispatch(spec: TransactionSpec) { state = state.update(spec).state } }
+    item.apply(editor as EditorView, item, result.from, context.pos)
+    assert.equal(state.doc.toString(), expected)
+  }
 })
 
 test("Workshop snippets preserve defaults, remove editor variables and avoid duplicate slashes", () => {

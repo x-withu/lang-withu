@@ -6,12 +6,14 @@ import { newProject, newChapter, openNotebook, editorId, exportTex, resolveRoot,
 import { createTranslator, configure, configureApi, selectModel, setKey } from "./provider"
 import { build, latexCommands, notebookColumn, registerPdfSync, showPdf } from "./workshop"
 import { notebookLocation, type Navigate, type NotebookLocation } from "./synctex"
+import { projectKeys, type KeyKind } from "./references"
 import { exists } from "./tex"
 import path from "node:path"
 
 type Action = { type: "run" | "save" | "preview", id?: string }
 type Message = Action | { type: "change", action: Change, seq: number }
   | { type: "commands", request: number }
+  | { type: "keys", request: number, kind: KeyKind }
   | { type: "pdfSyncTarget", value: "lwu" | "tex" }
   | { type: "ready" | "cancel" | "provider" | "model" | "effort" | "tex" | "prompt" | "undo" | "redo" | "newChapter" }
 
@@ -225,6 +227,19 @@ class Session {
         const root = resolveRoot(this.doc.uri, decode(this.doc.getText()))
         const commands = await latexCommands(root, this.ctx.extensionUri).catch(() => [])
         this.post({ type: "commands", request: m.request, commands })
+        break
+      }
+      case "keys": {
+        await this.writes
+        const root = resolveRoot(this.doc.uri, decode(this.doc.getText()))
+        const books = new Map([...sessions].map(s => [texPath(s.doc.uri), s.doc]))
+        const files = new Map(vscode.workspace.textDocuments.map(d => [d.fileName, d]))
+        const keys = await projectKeys(m.kind, root.fsPath, texPath(this.doc.uri), file => {
+          const book = books.get(file)
+          if (book) return decode(book.getText()).cells.flatMap(c => [c.source, c.target]).join("\n")
+          return files.get(file)?.getText()
+        })
+        this.post({ type: "keys", request: m.request, keys })
         break
       }
       case "provider": await configure(this.ctx); break

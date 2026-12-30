@@ -33,14 +33,18 @@ macOS 使用 `Cmd`。自动保存只写入 `.lwu`。建议将 `.lwu` 和 `.tex` 
 
 使用 LaTeX Workshop 内置预览，并在编译时启用 [SyncTeX](https://github.com/James-Yu/LaTeX-Workshop/wiki/View#synctex)（`-synctex=1`）。例如点击来自 `sections/method.tex` 的正文会打开 `sections/method.lwu`。找不到对应写作本、无法匹配段落，或当前 Workshop 版本的反向定位接口不兼容时，沿用 TeX 跳转。
 
-## LaTeX 命令补全
+## LaTeX 补全
 
 在原文或译文里输入 `\` 自动弹出候选列表，继续输入可筛选命令。用方向键选择，按 `Enter` 或 `Tab` 插入，`Esc` 关闭，`Ctrl+Space` 重新打开。
 
 - 输入 `\fra`，选择 `\frac{}{}`，填写分子后按 `Tab` 跳到分母，再按一次跳出公式参数。
 - 输入 `\begin{`，选择 `itemize`，自动插入配对的 `\end{itemize}`。
+- 输入 `~\ref{` 从 `\label` 中选择标签，输入 `~\cite{` 从论文引用的 `.bib` 文件和 `\bibitem` 中选择文献。`~` 可省略。选择 `\ref{}` 或 `\cite{}` 命令后也会自动弹出候选。
+- 输入 `\cite{smith24, ` 可继续选择其他文献。`\eqref`、`\cref`、`\citep` 和 `\citet` 等命令也支持补全。
 
-候选来自 LaTeX Workshop，包含它已识别的宏包和自定义命令。补全服务不可用时，写作本提供一组内置常用命令。
+命令候选来自 LaTeX Workshop，包含它已识别的宏包和自定义命令。补全服务不可用时，写作本提供一组内置常用命令。
+
+标签和文献候选来自当前章节、主文件及其通过 `\input`、`\include` 或 `\subfile` 引入的章节。写作本会读取 `\bibliography` 和 `\addbibresource` 指定的文献库，也会读取已打开写作本的原文和译文，无需先保存或编译。
 
 ## TeX 检查
 

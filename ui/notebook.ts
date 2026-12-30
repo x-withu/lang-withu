@@ -12,7 +12,7 @@ import {
 } from "lucide"
 import type { Book, Cell, Change, Field } from "../src/book"
 import type { Issue } from "../src/lint"
-import { notebookCompletion, type CommandReply } from "./completion"
+import { notebookCompletion, type CompletionReply } from "./completion"
 import "./notebook.css"
 
 type ViewState = { cell?: string, field?: Field, folded?: boolean }
@@ -30,7 +30,7 @@ type Reveal = { type: "reveal", id: string, offset: number }
 type Status = { type: "status", text: string, id?: string, busy?: boolean, error?: boolean }
 const api = acquireVsCodeApi()
 const post = (type: string, fields = {}) => api.postMessage({ type, ...fields })
-const completion = notebookCompletion(request => post("commands", { request }))
+const completion = notebookCompletion((request, kind) => post(kind ? "keys" : "commands", { request, kind }))
 const icon = (node: IconNode) => createElement(node, { "aria-hidden": "true", width: 15, height: 15, "stroke-width": 1.8 })
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") {
@@ -397,12 +397,12 @@ function reveal({ id, offset }: Reveal) {
   view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: "center" }) })
 }
 
-window.addEventListener("message", ({ data }: MessageEvent<State | Status | Lint | CommandReply | Reveal>) => {
+window.addEventListener("message", ({ data }: MessageEvent<State | Status | Lint | CompletionReply | Reveal>) => {
   if (data.type === "reveal") {
     reveal(data)
     return
   }
-  if (data.type === "commands") {
+  if (data.type === "commands" || data.type === "keys") {
     completion.receive(data)
     return
   }

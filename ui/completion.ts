@@ -1,10 +1,11 @@
 import {
-  acceptCompletion, autocompletion, snippetCompletion,
+  acceptCompletion, autocompletion, insertCompletionText, pickedCompletion, snippetCompletion,
   type Completion, type CompletionContext, type CompletionResult
 } from "@codemirror/autocomplete"
 import { EditorState, Prec } from "@codemirror/state"
-import { keymap } from "@codemirror/view"
+import { keymap, type EditorView } from "@codemirror/view"
 import type { TexCommand } from "../src/completion"
+import type { KeyKind } from "../src/references"
 
 // Keep the core writing commands usable while Workshop or a new root file is unavailable.
 const basic: TexCommand[] = [
@@ -48,13 +49,47 @@ export function completionOptions(items: TexCommand[]) {
 
 type Options = ReturnType<typeof completionOptions>
 
-export function texSource(load: () => Promise<Options>) {
+function keyKind(name: string): KeyKind | undefined {
+  if (/^(?:auto|eq|name|[cv]?page|[cv])?ref$/i.test(name)) return "ref"
+  if (/^(?:auto|foot|no|paren|smart|super|text)?cite(?:[pt]|alp|alt|author|year|yearpar)?$/i.test(name)) return "cite"
+}
+
+function applyKey(view: EditorView, item: Completion, from: number, to: number) {
+  const { state } = view
+  // A Workshop snippet can have a selected placeholder such as "keylist".
+  const end = Math.max(to, state.selection.main.to)
+  // A comma may be sentence punctuation. Only replace a key suffix inside
+  // an argument that already has its closing brace.
+  const tail = /^([^\s,{}\\%]*)\s*(?:,[^{}\\%]*)?\}/.exec(state.sliceDoc(end, state.doc.lineAt(end).to))
+  const insert = tail ? item.label : item.label + "}"
+  view.dispatch({
+    ...insertCompletionText(state, insert, from, end + (tail?.[1].length ?? 0)),
+    annotations: pickedCompletion.of(item)
+  })
+}
+
+export function texSource(load: () => Promise<Options>, loadKeys: (kind: KeyKind) => Promise<string[]>) {
   return async (context: CompletionContext): Promise<CompletionResult | null> => {
     const { state, pos } = context
     const line = state.doc.lineAt(pos)
     const before = line.text.slice(0, pos - line.from)
     // Ignore comments and paired backslashes (TeX line breaks).
     if (before.replace(/\\./g, "").includes("%")) return null
+    const arg = /(?:^|[^\\])(\\+)([a-zA-Z]+)\*?(?:\s*\[[^\[\]]*\]){0,2}\s*\{([^\\{}%]*)$/.exec(before)
+    if (arg) {
+      if (arg[1].length % 2 === 0) return null
+      const kind = keyKind(arg[2])
+      if (kind) {
+        const parts = arg[3].split(",")
+        const prefix = parts.pop()!.trimStart()
+        if (/\s/.test(prefix)) return null
+        const used = new Set(parts.map(s => s.trim()))
+        const keys = await loadKeys(kind)
+        if (context.aborted) return null
+        return { from: pos - prefix.length, validFor: /^[^\s,{}\\%]*$/,
+          options: keys.filter(key => !used.has(key)).map(label => ({ label, type: "reference", apply: applyKey })) }
+      }
+    }
     const token = /(?:^|[^\\])(\\+)(?:(begin|end)\{([\w*@-]*)|[a-zA-Z@]*)$/.exec(before)
     if (token ? token[1].length % 2 === 0 : !context.explicit) return null
     const options = await load()
@@ -69,42 +104,54 @@ export function texSource(load: () => Promise<Options>) {
   }
 }
 
-export type CommandReply = { type: "commands", request: number, commands: TexCommand[] }
+export type CompletionReply = { type: "commands", request: number, commands: TexCommand[] }
+  | { type: "keys", request: number, keys: string[] }
 
-export function notebookCompletion(request: (id: number) => void) {
+export function notebookCompletion(request: (id: number, kind?: KeyKind) => void) {
   let serial = 0
-  let pending: ((options: Options) => void) | undefined
+  const pending = new Map<number, (reply?: CompletionReply) => void>()
   let cached: Promise<Options> | undefined
-  let expires = 0
+  function query(kind?: KeyKind) {
+    const id = ++serial
+    return new Promise<CompletionReply | undefined>(resolve => {
+      const timer = setTimeout(() => pending.get(id)?.(), 1500)
+      pending.set(id, reply => {
+        clearTimeout(timer)
+        pending.delete(id)
+        resolve(reply)
+      })
+      request(id, kind)
+    })
+  }
   // A Workshop list can contain thousands of commands. Share one request
   // across cells and across consecutive commands, including \begin{...}.
   function load() {
-    if (cached && (pending || Date.now() < expires)) return cached
-    const id = ++serial
-    cached = new Promise(resolve => {
-      pending = resolve
-      request(id)
-      setTimeout(() => {
-        if (serial === id && pending) receive({ type: "commands", request: id, commands: [] })
-      }, 1500)
+    if (cached) return cached
+    const current = query().then(reply => {
+      const commands = reply?.type === "commands" ? reply.commands : []
+      setTimeout(() => { if (cached === current) cached = undefined }, commands.length ? 5000 : 1000)
+      return completionOptions(commands)
     })
+    cached = current
     return cached
   }
-  function receive(reply: CommandReply) {
-    if (reply.request !== serial || !pending) return
-    pending(completionOptions(reply.commands))
-    pending = undefined
-    expires = Date.now() + (reply.commands.length ? 5000 : 1000)
+  async function loadKeys(kind: KeyKind) {
+    const reply = await query(kind)
+    return reply?.type === "keys" ? reply.keys : []
+  }
+  function receive(reply: CompletionReply) {
+    pending.get(reply.request)?.(reply)
   }
   function reset() {
-    pending?.(completionOptions([]))
-    pending = cached = undefined
+    for (const resolve of pending.values()) resolve()
+    cached = undefined
   }
   const extension = [
     EditorState.allowMultipleSelections.of(true),
     autocompletion({
-      override: [texSource(load)], activateOnTypingDelay: 40, interactionDelay: 0,
-      activateOnCompletion: item => item.label === "\\begin" || item.label === "\\end",
+      override: [texSource(load, loadKeys)], activateOnTypingDelay: 40, interactionDelay: 0,
+      activateOnCompletion: item => item.label === "\\begin" || item.label === "\\end" ||
+        !!keyKind(/^\\([a-zA-Z]+)/.exec(item.label)?.[1] ?? ""),
       filterStrict: true
     }),
     Prec.highest(keymap.of([{ key: "Tab", run: acceptCompletion }]))
