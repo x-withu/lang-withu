@@ -21,7 +21,7 @@
     "论文写作",
     "翻译"
   ],
-  "version": "0.4.5",
+  "version": "0.4.6",
   "engines": {
     "vscode": "^1.100.0"
   },
@@ -167,6 +167,17 @@
     "configuration": {
       "title": "Lang WithU",
       "properties": {
+        "langWithu.pdfSyncTarget": {
+          "type": "string",
+          "enum": ["lwu", "tex"],
+          "enumDescriptions": [
+            "跳到同名 .lwu 的对应段落。找不到匹配的写作本时跳到 .tex。",
+            "沿用 LaTeX Workshop 的 .tex 跳转。"
+          ],
+          "default": "lwu",
+          "scope": "window",
+          "description": "在 LaTeX Workshop 内置 PDF 预览中按 Ctrl 并单击文字时，选择反向定位的目标文件。"
+        },
         "langWithu.lint.enabled": {
           "type": "boolean",
           "default": true,

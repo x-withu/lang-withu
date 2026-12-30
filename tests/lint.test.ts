@@ -1,8 +1,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { blank, newBook, render } from "../src/book"
-import { chapter, check, parseLint, texIssues, type TexSnapshot } from "../src/lint"
+import { blank, chapter, newBook, render } from "../src/book"
+import { check, parseLint, texIssues, type TexSnapshot } from "../src/lint"
 
 test("lint follows export order, skips blanks and keeps cell-local UTF-16 positions", () => {
   const book = newBook()

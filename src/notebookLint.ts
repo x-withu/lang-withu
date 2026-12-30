@@ -1,8 +1,8 @@
 import * as vscode from "vscode"
 import path from "node:path"
 import { readFile } from "node:fs/promises"
-import type { Book } from "./book"
-import { chapter, check, texIssues, type Field, type Issue, type TexSnapshot } from "./lint"
+import { chapter, type Book, type Field } from "./book"
+import { check, texIssues, type Issue, type TexSnapshot } from "./lint"
 import { texPath } from "./project"
 import { exists } from "./tex"
 

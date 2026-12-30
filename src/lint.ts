@@ -1,29 +1,10 @@
 import { execFile } from "node:child_process"
 import type { Diagnostic } from "@codemirror/lint"
 import type * as vscode from "vscode"
-import type { Book } from "./book"
+import type { chapter, Field } from "./book"
 
-export type Field = "source" | "target"
 export type Issue = Pick<Diagnostic, "from" | "to" | "severity" | "message" | "source"> & {
   id: string, field: Field
-}
-
-// Match render() including empty cells and the blank line between paragraphs.
-export function chapter(book: Book, field: Field) {
-  const lines: { id: string, offset: number, text: string }[] = []
-  const parts: string[] = []
-  for (const cell of book.cells) {
-    const text = cell[field].replace(/\r\n?/g, "\n")
-    if (!text.trim()) continue
-    parts.push(text)
-    let offset = 0
-    for (const line of text.split("\n")) {
-      lines.push({ id: cell.id, offset, text: line })
-      offset += line.length + 1
-    }
-    lines.push({ id: cell.id, offset: text.length, text: "" })
-  }
-  return { field, lines, text: parts.length ? parts.join("\n\n") + "\n" : "" }
 }
 
 type Chapter = ReturnType<typeof chapter>
@@ -77,9 +58,7 @@ type TexDiagnostic = Pick<vscode.Diagnostic, "message" | "severity" | "source"> 
 export type TexSnapshot = { text: string, diagnostics: readonly TexDiagnostic[] }
 
 export function texIssues(target: Chapter, snapshot?: TexSnapshot): Issue[] {
-  if (!snapshot || !target.text) return []
-  // A chapter imported from an existing .tex can lack the final newline.
-  if (snapshot.text !== target.text && snapshot.text !== target.text.slice(0, -1)) return []
+  if (!snapshot || !target.text || !target.matches(snapshot.text)) return []
   const issues: Issue[] = []
   for (const { range, message, severity, source } of snapshot.diagnostics) {
     const line = target.lines[range.start.line]

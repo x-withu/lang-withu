@@ -4,17 +4,41 @@ import { renderWebview } from "./webview"
 import { type Change, type Book, accept, change, decode, encode, pending } from "./book"
 import { newProject, newChapter, openNotebook, editorId, exportTex, resolveRoot, findRoot, texPath } from "./project"
 import { createTranslator, configure, configureApi, selectModel, setKey } from "./provider"
-import { build, latexCommands, showPdf } from "./workshop"
+import { build, latexCommands, notebookColumn, registerPdfSync, showPdf } from "./workshop"
+import { notebookLocation, type Navigate, type NotebookLocation } from "./synctex"
+import { exists } from "./tex"
 import path from "node:path"
 
 type Action = { type: "run" | "save" | "preview", id?: string }
 type Message = Action | { type: "change", action: Change, seq: number }
   | { type: "commands", request: number }
+  | { type: "pdfSyncTarget", value: "lwu" | "tex" }
   | { type: "ready" | "cancel" | "provider" | "model" | "effort" | "tex" | "prompt" | "undo" | "redo" | "newChapter" }
 
 const sessions = new Set<Session>()
 const active = () => [...sessions].find(session => session.panel.active)
 const describe = (e: unknown) => e instanceof Error ? e.message : String(e)
+
+const navigate: Navigate = async (record, click) => {
+  const uri = vscode.Uri.file(record.input.slice(0, -4) + ".lwu")
+  // Reverse search must never import files or overwrite unsaved changes.
+  if (!await exists(uri.fsPath)) return false
+  const [document, tex] = await Promise.all([
+    vscode.workspace.openTextDocument(uri), vscode.workspace.openTextDocument(vscode.Uri.file(record.input))
+  ])
+  const find = () => [...sessions].find(session => session.doc === document)
+  let session = find()
+  const location = notebookLocation(decode(document.getText()), tex.getText(), record, click, session?.reference)
+  if (!location) return false
+  if (!session) {
+    await vscode.commands.executeCommand("vscode.openWith", uri, editorId,
+      { viewColumn: notebookColumn(), preview: false })
+    session = find()
+  }
+  if (!session) return false
+  session.reveal(location)
+  return true
+}
 
 export function activate(ctx: vscode.ExtensionContext) {
   const register = (id: string, fn: (...args: any[]) => unknown) => {
@@ -32,6 +56,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   register("selectModel", () => selectModel(ctx))
   register("save", () => active()?.start({ type: "save" }))
   register("preview", () => active()?.start({ type: "preview" }))
+  ctx.subscriptions.push(registerPdfSync(navigate))
 
   ctx.subscriptions.push(vscode.window.registerCustomEditorProvider(editorId, {
     async resolveCustomTextEditor(document, panel) {
@@ -72,6 +97,7 @@ async function replace(doc: vscode.TextDocument, book: Book) {
 }
 
 class Session {
+  reference?: Book
   private readonly lint: NotebookLint
   private revision = 0
   private readonly disposables: vscode.Disposable[] = []
@@ -84,8 +110,10 @@ class Session {
   private controller?: AbortController
   private stopped = false
   private queuedPreview = false
+  private ready = false
+  private destination?: NotebookLocation
 
-  constructor(private ctx: vscode.ExtensionContext, private doc: vscode.TextDocument, readonly panel: vscode.WebviewPanel) {
+  constructor(private ctx: vscode.ExtensionContext, readonly doc: vscode.TextDocument, readonly panel: vscode.WebviewPanel) {
     const view = panel.webview
     this.lint = new NotebookLint(doc.uri)
     this.disposables.push(
@@ -109,6 +137,7 @@ class Session {
         }
       }),
       panel.onDidChangeViewState(() => {
+        this.revealIfReady()
         if (panel.active && this.queuedPreview) {
           this.queuedPreview = false
           void this.start({ type: "preview" })
@@ -130,6 +159,19 @@ class Session {
     if (!this.stopped) void this.panel.webview.postMessage(message)
   }
 
+  reveal(location: NotebookLocation) {
+    this.destination = location
+    this.panel.reveal(this.panel.viewColumn)
+    this.revealIfReady()
+  }
+
+  private revealIfReady() {
+    if (this.ready && this.panel.active && this.destination) {
+      this.post({ type: "reveal", ...this.destination })
+      this.destination = undefined
+    }
+  }
+
   private fail(error: unknown) {
     if (this.stopped) return
     this.post({ type: "status", error: true, text: describe(error) })
@@ -139,11 +181,13 @@ class Session {
     if (this.stopped) return
     try {
       const b = decode(this.doc.getText())
+      this.reference ??= b
       const config = vscode.workspace.getConfiguration("langWithu", this.doc.uri)
       const provider = config.get<string>("provider")!
       const revision = ++this.revision
       this.post({
         type: "state", revision, book: b, ack: this.ack, provider, protocol: config.get("api.protocol"),
+        pdfSyncTarget: config.get("pdfSyncTarget", "lwu"),
         model: config.get(provider + ".model") || "", effort: config.get(provider + ".reasoningEffort"),
         name: path.basename(this.doc.fileName, ".lwu"),
         isRoot: resolveRoot(this.doc.uri, b).fsPath === texPath(this.doc.uri),
@@ -158,6 +202,8 @@ class Session {
       case "ready": {
         this.ack = 0
         this.sync()
+        this.ready = true
+        this.revealIfReady()
         // Let Workshop index the project while the first cell is being edited.
         void vscode.extensions.getExtension("James-Yu.latex-workshop")?.activate().then(undefined, () => {})
         if (vscode.workspace.getConfiguration("langWithu", this.doc.uri).get("autoPreview")) {
@@ -167,6 +213,14 @@ class Session {
         break
       }
       case "change": await this.write(b => change(b, m.action), m.seq); break
+      case "pdfSyncTarget": {
+        if (m.value !== "lwu" && m.value !== "tex") return
+        const config = vscode.workspace.getConfiguration("langWithu")
+        const workspace = config.inspect("pdfSyncTarget")?.workspaceValue !== undefined
+        await config.update("pdfSyncTarget", m.value,
+          workspace ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global)
+        break
+      }
       case "commands": {
         const root = resolveRoot(this.doc.uri, decode(this.doc.getText()))
         const commands = await latexCommands(root, this.ctx.extensionUri).catch(() => [])
@@ -259,6 +313,7 @@ class Session {
       if (this.stopped) return
       const latest = await this.saveSource()
       const hash = await exportTex(this.doc.uri, latest)
+      this.reference = latest
       if (latest.exported !== hash) {
         await this.write(current => { current.exported = hash })
         await this.saveSource()

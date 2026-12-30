@@ -30,7 +30,7 @@ button {
   white-space: nowrap; cursor: pointer; border-radius: 4px; justify-content: center;
 }
 button:hover, button.selected { background: var(--vscode-toolbar-hoverBackground) }
-button:focus-visible, input:focus { outline: 1px solid var(--focus); outline-offset: 1px }
+button:focus-visible, input:focus, select:focus { outline: 1px solid var(--focus); outline-offset: 1px }
 button:disabled { opacity: .45; cursor: default }
 button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); padding-inline: 11px }
 button.primary:hover { background: var(--vscode-button-hoverBackground) }
@@ -58,7 +58,7 @@ button.stop, button.delete:hover, .error { color: var(--vscode-errorForeground) 
 .settings { align-items: flex-end; padding: 12px 0 4px; flex-wrap: wrap }
 .settings label { flex: 1; min-width: 82px; font-size: 12px; color: var(--muted) }
 .settings label:first-child { flex: 2; min-width: 130px }
-input { display: block; color: var(--vscode-input-foreground); font: inherit; margin-top: 5px; width: 100%;
+input, select { display: block; color: var(--vscode-input-foreground); font: inherit; margin-top: 5px; width: 100%; height: 30px;
   background: var(--vscode-input-background); border: 1px solid var(--rule); padding: 5px; border-radius: 3px }
 main, footer { padding: 0 20px }
 article { margin: 16px 0; border: 1px solid var(--rule); border-radius: 6px; scroll-margin: 110px 0 20px; position: relative }
@@ -74,6 +74,7 @@ article:focus-within::before, article.working::before {
 .tools { gap: 1px; visibility: hidden }
 article:hover .tools, article:focus-within .tools { visibility: visible }
 .target { background: var(--soft); border-top: 1px solid var(--rule); border-radius: 0 0 5px 5px }
+.folded .target { display: none }
 .target .bar { padding-top: 10px }
 .badge { font-size: 11px }
 .badge.pending { color: var(--vscode-editorWarning-foreground) }
@@ -96,13 +97,13 @@ footer { padding-bottom: 28vh }
   .meta button { padding-inline: 3px }
 }
 @media (max-width: 520px) {
-  .primary span, .provider span, .meta button:not(.problems) span, .root { display: none }
+  .primary span, .provider span, .meta button:not(.problems, .fold) span, .root { display: none }
   .meta { gap: 2px }
   .bar { gap: 5px; padding-inline: 9px }
   .tools button { padding-inline: 4px }
 }
 @media (max-width: 360px) {
-  .filename, .toolbar .space { display: none }
+  .filename, .toolbar .space, .fold span { display: none }
   .model { flex: 1; min-width: 0; max-width: none }
 }
 .problems { color: var(--vscode-editorWarning-foreground) }

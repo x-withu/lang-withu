@@ -17,8 +17,10 @@ export type Book = {
   exported?: string
 }
 
+export type Field = "source" | "target"
+
 export type Change =
-  | { type: "edit", id: string, field: "source" | "target", value: string }
+  | { type: "edit", id: string, field: Field, value: string }
   | { type: "insert" | "delete" | "up" | "down", id: string }
   | { type: "settings", root: string, sourceLanguage: string, targetLanguage: string }
 
@@ -64,6 +66,28 @@ export function pending(book: Book, c: Cell): boolean {
 export function render(book: Book): string {
   const tex = book.cells.map(c => c.target).filter(t => t.trim()).join("\n\n")
   return tex ? tex + "\n" : ""
+}
+
+// Match render() including empty cells and the blank line between paragraphs.
+// CodeMirror uses UTF-16 offsets and counts each line break as one character.
+export function chapter(book: Book, field: Field) {
+  const lines: { id: string, offset: number, text: string }[] = []
+  const parts: string[] = []
+  for (const cell of book.cells) {
+    const text = cell[field].replace(/\r\n?/g, "\n")
+    if (!text.trim()) continue
+    parts.push(text)
+    let offset = 0
+    for (const line of text.split("\n")) {
+      lines.push({ id: cell.id, offset, text: line })
+      offset += line.length + 1
+    }
+    lines.push({ id: cell.id, offset: text.length, text: "" })
+  }
+  const text = parts.length ? parts.join("\n\n") + "\n" : ""
+  // An imported .tex can lack the final newline.
+  const matches = (tex: string) => tex === text || tex === text.slice(0, -1)
+  return { field, lines, text, matches }
 }
 
 export function setTarget(book: Book, c: Cell, value: string, manual = false) {

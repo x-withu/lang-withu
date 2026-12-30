@@ -1,9 +1,55 @@
 import * as vscode from "vscode"
 import path from "node:path"
 import { exists } from "./tex"
+import { editorId } from "./project"
 import { commandList } from "./completion"
+import { routeSyncTeX, type Navigate } from "./synctex"
 
 const viewer = "latex-workshop-pdf-hook"
+
+function pdfTab(tab: vscode.Tab) {
+  const input = tab.input
+  return input instanceof vscode.TabInputCustom && input.viewType === viewer ||
+    input instanceof vscode.TabInputWebview && input.viewType === "latex-workshop-pdf"
+}
+
+export function notebookColumn() {
+  const groups = vscode.window.tabGroups.all
+  const notebook = groups.find(g => g.activeTab?.input instanceof vscode.TabInputCustom &&
+    g.activeTab.input.viewType === editorId)
+  return notebook?.viewColumn ?? groups.find(g => g.activeTab && !pdfTab(g.activeTab))?.viewColumn ??
+    vscode.ViewColumn.Beside
+}
+
+export function registerPdfSync(navigate: Navigate) {
+  let hook: vscode.Disposable | undefined
+  let disposed = false
+  const enabled = () => !disposed && vscode.workspace.getConfiguration("langWithu").get("pdfSyncTarget", "lwu") === "lwu" &&
+    vscode.window.tabGroups.all.some(g => g.tabs.some(pdfTab))
+  const refresh = async () => {
+    if (!enabled()) {
+      hook?.dispose()
+      hook = undefined
+      return
+    }
+    if (hook) return
+    const workshop = vscode.extensions.getExtension("James-Yu.latex-workshop")
+    if (!workshop) return
+    await workshop.activate()
+    if (hook || !enabled()) return
+    // Use only the module already loaded by Workshop in this extension host.
+    // An incompatible version or a separate host keeps native SyncTeX.
+    const file = path.join(workshop.extensionPath, "out/src/locate/synctex.js")
+    hook = routeSyncTeX(require.cache[file]?.exports?.synctex, navigate)
+  }
+  const update = () => void refresh().catch(error => console.warn("Lang WithU: PDF SyncTeX", error))
+  update()
+  return vscode.Disposable.from(
+    vscode.window.tabGroups.onDidChangeTabs(e => { if (e.opened.some(pdfTab) || e.closed.some(pdfTab)) update() }),
+    vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration("langWithu.pdfSyncTarget")) update() }),
+    new vscode.Disposable(() => { disposed = true; hook?.dispose() })
+  )
+}
 
 export async function latexCommands(root: vscode.Uri, extension: vscode.Uri) {
   const workshop = vscode.extensions.getExtension("James-Yu.latex-workshop")

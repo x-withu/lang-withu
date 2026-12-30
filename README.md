@@ -21,9 +21,17 @@
 | `Ctrl+S` | 翻译当前写作本的待译段落，导出同名 `.tex` 并更新 PDF |
 | `Ctrl+Enter` | 重译当前段，覆盖该段手改译文 |
 | 修改下栏 | 保留手改译文，直到修改原文、切换语言或主动重译 |
+| 点击 **折叠译文** / **展开译文** | 一键隐藏或显示当前写作本的全部译文，折叠时仍可翻译和保存 |
 | 点击 **PDF** | 直接用现有译文编译主文件 |
+| 在 PDF 中按住 `Ctrl` 单击文字 | 默认跳到对应写作本的译文，折叠时跳到该段原文 |
 
 macOS 使用 `Cmd`。自动保存只写入 `.lwu`。建议将 `.lwu` 和 `.tex` 一起纳入版本控制。[查看多文件示例](./examples/paper)
+
+## 从 PDF 跳转
+
+在 **写作本设置 → PDF 跳转到** 中选择 `.lwu` 或 `.tex`，点击 **应用** 即可切换。也可在 VS Code 设置中搜索 `langWithu.pdfSyncTarget`，默认值为 `lwu`。已有工作区设置时更新该工作区，否则更新用户设置。
+
+使用 LaTeX Workshop 内置预览，并在编译时启用 [SyncTeX](https://github.com/James-Yu/LaTeX-Workshop/wiki/View#synctex)（`-synctex=1`）。例如点击来自 `sections/method.tex` 的正文会打开 `sections/method.lwu`。找不到对应写作本、无法匹配段落，或当前 Workshop 版本的反向定位接口不兼容时，沿用 TeX 跳转。
 
 ## LaTeX 命令补全
 

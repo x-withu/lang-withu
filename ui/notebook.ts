@@ -7,24 +7,26 @@ import { stex } from "@codemirror/legacy-modes/mode/stex"
 import { tags } from "@lezer/highlight"
 import {
   createElement, type IconNode, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert,
-  Brain, CornerDownRight, Cpu, FilePlus2, FileText, Languages, LoaderCircle, PanelsTopLeft, Play, Plus,
-  Save, Settings2, Square, Trash2, X
+  Brain, CornerDownRight, Cpu, FilePlus2, FileText, FoldVertical, Languages, LoaderCircle, PanelsTopLeft, Play, Plus,
+  Save, Settings2, Square, Trash2, UnfoldVertical, X
 } from "lucide"
-import type { Book, Cell, Change } from "../src/book"
+import type { Book, Cell, Change, Field } from "../src/book"
 import type { Issue } from "../src/lint"
 import { notebookCompletion, type CommandReply } from "./completion"
 import "./notebook.css"
 
+type ViewState = { cell?: string, field?: Field, folded?: boolean }
 declare function acquireVsCodeApi(): {
   postMessage(message: unknown): void
-  setState(state: { cell: string, field: string }): void
-  getState(): { cell: string, field: "source" | "target" } | undefined
+  setState(state: ViewState): void
+  getState(): ViewState | undefined
 }
 
 type State = {
   type: "state", revision: number, book: Book, name: string, isRoot: boolean, provider: string, protocol: "chat" | "responses" | "messages",
-  model: string, effort: string, pending: string[], ack: number
+  model: string, effort: string, pending: string[], ack: number, pdfSyncTarget: "lwu" | "tex"
 }
+type Reveal = { type: "reveal", id: string, offset: number }
 type Status = { type: "status", text: string, id?: string, busy?: boolean, error?: boolean }
 const api = acquireVsCodeApi()
 const post = (type: string, fields = {}) => api.postMessage({ type, ...fields })
@@ -87,12 +89,23 @@ function setting(label: string) {
 const rootInput = setting("主文件相对路径")
 const sourceInput = setting("原文语言")
 const targetInput = setting("译文语言")
+const syncLabel = element("label", "", "PDF 跳转到")
+const syncTarget = element("select")
+syncTarget.add(new Option(".lwu", "lwu"))
+syncTarget.add(new Option(".tex", "tex"))
+syncLabel.append(syncTarget)
+settings.append(syncLabel)
 const apply = button(Check, "应用写作本设置", () => {}, "应用", "primary")
 apply.type = "submit"
 settings.append(apply, button(X, "关闭设置", () => toggleSettings()))
 settings.addEventListener("submit", e => {
   e.preventDefault()
-  sendChange({ type: "settings", root: rootInput.value, sourceLanguage: sourceInput.value, targetLanguage: targetInput.value })
+  if (!state) return
+  const { book } = state
+  if (rootInput.value !== book.root || sourceInput.value !== book.sourceLanguage || targetInput.value !== book.targetLanguage) {
+    sendChange({ type: "settings", root: rootInput.value, sourceLanguage: sourceInput.value, targetLanguage: targetInput.value })
+  }
+  if (syncTarget.value !== state.pdfSyncTarget) post("pdfSyncTarget", { value: syncTarget.value })
   toggleSettings()
 })
 
@@ -104,6 +117,7 @@ function toggleSettings() {
     rootInput.value = state.book.root
     sourceInput.value = state.book.sourceLanguage
     targetInput.value = state.book.targetLanguage
+    syncTarget.value = state.pdfSyncTarget
     rootInput.focus()
   }
 }
@@ -114,7 +128,9 @@ const problems = button(CircleAlert, "下一个 TeX 问题 (F8)", () => nextProb
 problems.hidden = true
 const info = element("span", "info")
 info.setAttribute("role", "status")
+const fold = button(FoldVertical, "折叠全部译文", () => setFolded(!folded), "折叠译文", "fold")
 meta.append(count, problems, info, element("div", "space"),
+  fold,
   button(FilePlus2, "在同一目录新建章节", () => post("newChapter"), "新建章节"),
   button(Settings2, "自定义翻译提示词", () => post("prompt"), "提示词"))
 const error = element("div", "error")
@@ -124,6 +140,43 @@ const errorText = element("span")
 error.append(icon(CircleAlert), errorText, button(X, "关闭", () => updateStatus({ type: "status", text: "" })))
 header.append(toolbar, settings, meta, error)
 const cells = element("main")
+let folded = api.getState()?.folded ?? false
+updateFold()
+
+function updateFold() {
+  cells.classList.toggle("folded", folded)
+  fold.title = folded ? "展开全部译文" : "折叠全部译文"
+  fold.setAttribute("aria-label", fold.title)
+  fold.setAttribute("aria-expanded", String(!folded))
+  fold.replaceChildren(icon(folded ? UnfoldVertical : FoldVertical), element("span", "", folded ? "展开译文" : "折叠译文"))
+}
+
+function setFolded(value: boolean) {
+  // Prefer the edited paragraph. The top of the viewport may contain only
+  // the tail of the previous translation, which disappears on collapse.
+  const top = header.getBoundingClientRect().bottom
+  const visible = (el: Element) => {
+    const rect = el.getBoundingClientRect()
+    return rect.bottom > top && rect.top < window.innerHeight
+  }
+  const current = lastEditor()?.dom.closest("article")
+  const anchor = current && visible(current) ? current : [...cells.children].find(visible)
+  const before = anchor?.getBoundingClientRect().top
+  folded = value
+  api.setState({ ...api.getState(), folded })
+  updateFold()
+  if (anchor && before !== undefined) {
+    const after = anchor.getBoundingClientRect()
+    const y = before + after.height <= top + 32 ? top + 8 : before
+    window.scrollBy(0, after.top - y)
+  }
+}
+
+function lastEditor() {
+  const last = api.getState()
+  if (last?.cell) return rows.get(last.cell)?.[folded ? "source" : last.field ?? "source"]
+}
+
 const footer = element("footer")
 const append = button(Plus, "在末尾添加单元格", () => {
   if (state) insert(state.book.cells.at(-1)!.id)
@@ -147,10 +200,7 @@ function updateStatus(next: Status) {
 }
 
 function restoreFocus() {
-  const last = api.getState()
-  if (last && document.hasFocus() && document.activeElement === document.body) {
-    rows.get(last.cell)?.[last.field].focus()
-  }
+  if (document.hasFocus() && document.activeElement === document.body) lastEditor()?.focus()
 }
 
 function insert(id: string) {
@@ -183,7 +233,7 @@ function editor(container: HTMLElement, cell: Cell, field: "source" | "target") 
       EditorView.contentAttributes.of({ "aria-label": field === "source" ? "原文" : "译文", spellcheck: "false" }),
       placeholder(field === "source" ? "输入原文或 LaTeX…" : "译文将在这里显示，也可直接编辑"),
       EditorView.domEventHandlers({
-        focus: () => { api.setState({ cell: cell.id, field }) }
+        focus: () => { api.setState({ cell: cell.id, field, folded }) }
       }),
       EditorView.updateListener.of(update => {
         if (!update.docChanged || update.transactions.some(t => t.annotation(remote))) return
@@ -290,8 +340,7 @@ let selected: Location | undefined
 
 function nextProblem(reverse = false) {
   if (!locations.length || state?.ack !== seq) return
-  const last = api.getState()
-  const active = last && rows.get(last.cell)?.[last.field]
+  const active = lastEditor()
   const order = reverse ? [...locations].reverse() : locations
   const next = order.find(({ view, issue }) => {
     if (!active) return true
@@ -305,6 +354,7 @@ function nextProblem(reverse = false) {
   if (selected) selected.view.dispatch({ effects: closeHoverTooltips })
   selected = next ?? order[0]
   const { view, issue } = selected
+  if (folded && issue.field === "target") setFolded(false)
   view.focus()
   view.dispatch({ selection: { anchor: issue.from, head: issue.to },
     effects: EditorView.scrollIntoView(issue.from, { y: "center" }) })
@@ -338,7 +388,20 @@ function showIssues(issues: Issue[], warning?: string) {
   problems.setAttribute("aria-label", locations.length + " 个问题 · " + problems.title)
 }
 
-window.addEventListener("message", ({ data }: MessageEvent<State | Status | Lint | CommandReply>) => {
+function reveal({ id, offset }: Reveal) {
+  const row = rows.get(id)
+  if (!row) return
+  const view = folded ? row.source : row.target
+  const anchor = folded && !row.source.state.doc.eq(row.target.state.doc) ? 0 : Math.min(offset, view.state.doc.length)
+  view.focus()
+  view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: "center" }) })
+}
+
+window.addEventListener("message", ({ data }: MessageEvent<State | Status | Lint | CommandReply | Reveal>) => {
+  if (data.type === "reveal") {
+    reveal(data)
+    return
+  }
   if (data.type === "commands") {
     completion.receive(data)
     return
@@ -374,9 +437,8 @@ window.addEventListener("message", ({ data }: MessageEvent<State | Status | Lint
   count.textContent = data.book.cells.length + " 个单元格" + (data.pending.length ? "　" + data.pending.length + " 格待翻译" : "")
   renderCells()
   if (initial) {
-    const last = api.getState()
-    const focus = last && rows.get(last.cell)
-    if (focus) focus[last.field].focus()
+    const focus = lastEditor()
+    if (focus) focus.focus()
     else rows.get((data.book.cells.find(c => !c.source && !c.target) ?? data.book.cells[0]).id)?.source.focus()
   }
 })
